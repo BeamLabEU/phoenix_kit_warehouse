@@ -3253,3 +3253,18 @@ msgstr "Нічого формувати: жоден рядок не замовл
 #, elixir-autogen, elixir-format
 msgid "Also possible:"
 msgstr "Можливо також:"
+
+#: lib/phoenix_kit_warehouse/web/components/warehouse_browser.ex
+#, elixir-autogen, elixir-format
+msgid "All"
+msgstr "Усі"
+
+#: lib/phoenix_kit_warehouse/web/components/warehouse_browser.ex
+#, elixir-autogen, elixir-format
+msgid "No category"
+msgstr "Без категорії"
+
+#: lib/phoenix_kit_warehouse/web/components/warehouse_browser.ex
+#, elixir-autogen, elixir-format
+msgid "Group"
+msgstr "Група"

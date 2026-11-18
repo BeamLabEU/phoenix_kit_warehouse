@@ -412,6 +412,130 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
   end
 
   # ---------------------------------------------------------------------------
+  # stock_group_filter/1
+  # ---------------------------------------------------------------------------
+
+  @doc """
+  Group picker for `stock_sheet/1`: "All", "No category" and every category
+  with its item count, counted from the same `stock_items` the sheet renders.
+  Categories sit under an `<optgroup>` per catalogue when there are several.
+
+  The value is `""` (all), `"none"` (items without a category) or a category
+  uuid. `resolve_stock_group/2` turns anything unknown into `""`, so a stale
+  link or an emptied group never produces a blank sheet.
+  """
+  attr(:stock_items, :list, required: true)
+  attr(:locale, :string, required: true)
+  attr(:group, :string, default: "")
+
+  def stock_group_filter(assigns) do
+    items = assigns.stock_items
+
+    assigns =
+      assigns
+      |> assign(:group, resolve_stock_group(items, assigns.group))
+      |> assign(:total, length(items))
+      |> assign(:uncategorized, Enum.count(items, &(category_uuid(&1) == nil)))
+      |> assign(:catalogues, stock_group_counts(items))
+
+    ~H"""
+    <form id="stock-group-filter" phx-change="set_group" class="contents">
+      <select
+        id="stock-group-select"
+        name="group"
+        class="select select-sm"
+        aria-label={dgettext("default", "Group")}
+      >
+        <option value="" selected={@group == ""}>
+          {dgettext("default", "All")} ({@total})
+        </option>
+        <option :if={@uncategorized > 0} value="none" selected={@group == "none"}>
+          {dgettext("default", "No category")} ({@uncategorized})
+        </option>
+        <%= if match?([_, _ | _], @catalogues) do %>
+          <optgroup
+            :for={{catalogue, categories} <- @catalogues}
+            label={
+              if catalogue,
+                do: catalogue_display_name(catalogue, @locale),
+                else: dgettext("default", "Uncategorized")
+            }
+          >
+            <.group_option
+              :for={{category, count} <- categories}
+              category={category}
+              count={count}
+              group={@group}
+              locale={@locale}
+            />
+          </optgroup>
+        <% else %>
+          <%= for {_catalogue, categories} <- @catalogues do %>
+            <.group_option
+              :for={{category, count} <- categories}
+              category={category}
+              count={count}
+              group={@group}
+              locale={@locale}
+            />
+          <% end %>
+        <% end %>
+      </select>
+    </form>
+    """
+  end
+
+  attr(:category, :map, required: true)
+  attr(:count, :integer, required: true)
+  attr(:group, :string, required: true)
+  attr(:locale, :string, required: true)
+
+  defp group_option(assigns) do
+    ~H"""
+    <option value={@category.uuid} selected={@group == @category.uuid}>
+      {localized_name(@category, @locale)} ({@count})
+    </option>
+    """
+  end
+
+  @doc """
+  The group to apply for `group`: `"none"` and category uuids are kept only
+  while some item in `stock_items` matches them, anything else is `""` (all).
+  """
+  def resolve_stock_group(_items, ""), do: ""
+
+  def resolve_stock_group(items, "none"),
+    do: if(Enum.any?(items, &(category_uuid(&1) == nil)), do: "none", else: "")
+
+  def resolve_stock_group(items, group) when is_binary(group),
+    do: if(Enum.any?(items, &(category_uuid(&1) == group)), do: group, else: "")
+
+  def resolve_stock_group(_items, _group), do: ""
+
+  @doc "The `stock_items` that belong to `group` (see `resolve_stock_group/2`)."
+  def filter_stock_items(items, group) do
+    case resolve_stock_group(items, group) do
+      "" -> items
+      "none" -> Enum.filter(items, &(category_uuid(&1) == nil))
+      uuid -> Enum.filter(items, &(category_uuid(&1) == uuid))
+    end
+  end
+
+  defp category_uuid(%{item: %{category: %{uuid: uuid}}}), do: uuid
+  defp category_uuid(_entry), do: nil
+
+  # [{catalogue | nil, [{category, item_count}]}] — categorised items only,
+  # in the same catalogue/category order as the sheet.
+  defp stock_group_counts(items) do
+    items
+    |> group_stock_items()
+    |> Enum.map(fn {catalogue, by_category} ->
+      {catalogue, for({%{} = category, entries} <- by_category, do: {category, length(entries)})}
+    end)
+    |> Enum.reject(fn {_catalogue, categories} -> categories == [] end)
+  end
+
+  # ---------------------------------------------------------------------------
   # stock_sheet/1
   # ---------------------------------------------------------------------------
 
@@ -434,6 +558,11 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
   attr(:stock_items, :list, required: true)
   attr(:locale, :string, required: true)
 
+  attr(:group, :string,
+    default: "",
+    doc: "Group to show — see `stock_group_filter/1`. Unknown values show everything."
+  )
+
   def stock_sheet(assigns) do
     ~H"""
     <div>
@@ -443,7 +572,7 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
           <p class="text-sm">{dgettext("default", "No items in stock.")}</p>
         </div>
       <% else %>
-        <% grouped = group_stock_items(@stock_items) %>
+        <% grouped = @stock_items |> filter_stock_items(@group) |> group_stock_items() %>
         <div class="flex flex-col gap-2">
           <%= for {catalogue, catalogue_groups} <- grouped do %>
             <% catalogue_qty_total =

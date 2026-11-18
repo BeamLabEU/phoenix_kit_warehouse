@@ -466,4 +466,192 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
       assert Decimal.equal?(StockLedger.to_decimal(line["on_hand_quantity"]), Decimal.new("2"))
     end
   end
+
+  describe "group filter (Grouped view)" do
+    defp create_category!(cat, name) do
+      {:ok, category} = Catalogue.create_category(%{name: name, catalogue_uuid: cat.uuid})
+      category
+    end
+
+    # An item with a stock balance of 1, optionally filed under `category`.
+    defp stocked_item!(cat, category, name, opts \\ []) do
+      {:ok, item} =
+        Catalogue.create_item(%{
+          name: name,
+          catalogue_uuid: cat.uuid,
+          category_uuid: category && category.uuid,
+          base_price: "10.00",
+          status: "active",
+          sku: "SK-#{System.unique_integer([:positive])}"
+        })
+
+      {:ok, _} = StockLedger.upsert_quantity(item.uuid, "1", opts)
+      item
+    end
+
+    defp row?(lv, item), do: has_element?(lv, ~s(tr[phx-value-uuid="#{item.uuid}"]))
+
+    defp option?(lv, value, text),
+      do: has_element?(lv, ~s(#stock-group-select option[value="#{value}"]), text)
+
+    # Two categories (2 + 1 items) and 3 uncategorised items in one catalogue.
+    defp seed_groups! do
+      cat = create_catalogue!()
+      bolts = create_category!(cat, "Grp Bolts")
+      nuts = create_category!(cat, "Grp Nuts")
+
+      %{
+        cat: cat,
+        bolts: bolts,
+        nuts: nuts,
+        bolt_1: stocked_item!(cat, bolts, "Grp Bolt One"),
+        bolt_2: stocked_item!(cat, bolts, "Grp Bolt Two"),
+        nut: stocked_item!(cat, nuts, "Grp Nut"),
+        loose: Enum.map(1..3, &stocked_item!(cat, nil, "Grp Loose #{&1}"))
+      }
+    end
+
+    test "lists All, No category and every category with item counts", %{conn: conn} do
+      g = seed_groups!()
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+
+      assert has_element?(lv, "#stock-group-filter")
+      assert option?(lv, "", "(6)")
+      assert option?(lv, "none", "(3)")
+      assert option?(lv, g.bolts.uuid, "Grp Bolts")
+      assert option?(lv, g.bolts.uuid, "(2)")
+      assert option?(lv, g.nuts.uuid, "(1)")
+      # one catalogue: categories are not wrapped in a per-catalogue optgroup
+      refute has_element?(lv, "#stock-group-select optgroup")
+    end
+
+    test "shows every item when no group is chosen", %{conn: conn} do
+      g = seed_groups!()
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+
+      for item <- [g.bolt_1, g.bolt_2, g.nut | g.loose], do: assert(row?(lv, item))
+    end
+
+    test "?group=<category uuid> shows only that category", %{conn: conn} do
+      g = seed_groups!()
+      {:ok, lv, _html} = live(login(conn, admin()), path() <> "?group=#{g.bolts.uuid}")
+
+      assert row?(lv, g.bolt_1)
+      assert row?(lv, g.bolt_2)
+      refute row?(lv, g.nut)
+      refute Enum.any?(g.loose, &row?(lv, &1))
+      assert has_element?(lv, ~s(#stock-group-select option[value="#{g.bolts.uuid}"][selected]))
+    end
+
+    test "?group=none shows only uncategorised items", %{conn: conn} do
+      g = seed_groups!()
+      {:ok, lv, _html} = live(login(conn, admin()), path() <> "?group=none")
+
+      assert Enum.all?(g.loose, &row?(lv, &1))
+      refute row?(lv, g.bolt_1)
+      refute row?(lv, g.nut)
+      assert has_element?(lv, ~s(#stock-group-select option[value="none"][selected]))
+    end
+
+    test "an unknown group falls back to showing everything", %{conn: conn} do
+      g = seed_groups!()
+
+      conn = login(conn, admin())
+
+      for bogus <- ["garbage", Ecto.UUID.generate()] do
+        {:ok, lv, _html} = live(conn, path() <> "?group=#{bogus}")
+
+        for item <- [g.bolt_1, g.bolt_2, g.nut | g.loose], do: assert(row?(lv, item))
+        assert has_element?(lv, ~s(#stock-group-select option[value=""][selected]))
+      end
+    end
+
+    test "picking a group patches the URL and filters the sheet", %{conn: conn} do
+      g = seed_groups!()
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+
+      lv |> element("#stock-group-filter") |> render_change(%{"group" => g.nuts.uuid})
+
+      assert_patch(lv, path() <> "?group=#{g.nuts.uuid}")
+      assert row?(lv, g.nut)
+      refute row?(lv, g.bolt_1)
+
+      lv |> element("#stock-group-filter") |> render_change(%{"group" => ""})
+
+      assert_patch(lv, path())
+      assert row?(lv, g.bolt_1)
+    end
+
+    test "with several catalogues the categories are grouped under their catalogue", %{
+      conn: conn
+    } do
+      g = seed_groups!()
+      other = create_catalogue!()
+      washers = create_category!(other, "Grp Washers")
+      washer = stocked_item!(other, washers, "Grp Washer")
+
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+
+      assert has_element?(lv, ~s(#stock-group-select optgroup[label="#{g.cat.name}"]))
+      assert has_element?(lv, ~s(#stock-group-select optgroup[label="#{other.name}"]))
+      assert option?(lv, washers.uuid, "(1)")
+      assert option?(lv, "", "(7)")
+
+      lv |> element("#stock-group-filter") |> render_change(%{"group" => washers.uuid})
+
+      assert row?(lv, washer)
+      refute row?(lv, g.nut)
+    end
+
+    test "counts follow the selected warehouse", %{conn: conn} do
+      [loc_a, loc_b] = setup_warehouses!(["Stock Group A", "Stock Group B"])
+      cat = create_catalogue!()
+      bolts = create_category!(cat, "Grp Bolts")
+      in_a = stocked_item!(cat, bolts, "Grp In A", location_uuid: loc_a.uuid)
+      _in_b = stocked_item!(cat, bolts, "Grp In B", location_uuid: loc_b.uuid)
+      _loose_b = stocked_item!(cat, nil, "Grp Loose B", location_uuid: loc_b.uuid)
+
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+      assert option?(lv, "", "(3)")
+      assert option?(lv, bolts.uuid, "(2)")
+
+      lv
+      |> element("form[phx-change='set_warehouse_scope']")
+      |> render_change(%{"location_uuid" => loc_a.uuid})
+
+      assert option?(lv, "", "(1)")
+      assert option?(lv, bolts.uuid, "(1)")
+      refute has_element?(lv, ~s(#stock-group-select option[value="none"]))
+      assert row?(lv, in_a)
+    end
+
+    test "a group with nothing in the selected warehouse falls back to everything", %{
+      conn: conn
+    } do
+      [loc_a, loc_b] = setup_warehouses!(["Stock Group A", "Stock Group B"])
+      cat = create_catalogue!()
+      bolts = create_category!(cat, "Grp Bolts")
+      nuts = create_category!(cat, "Grp Nuts")
+      bolt = stocked_item!(cat, bolts, "Grp Bolt A", location_uuid: loc_a.uuid)
+      _nut = stocked_item!(cat, nuts, "Grp Nut B", location_uuid: loc_b.uuid)
+
+      {:ok, lv, _html} = live(login(conn, admin()), path() <> "?group=#{nuts.uuid}")
+
+      lv
+      |> element("form[phx-change='set_warehouse_scope']")
+      |> render_change(%{"location_uuid" => loc_a.uuid})
+
+      assert row?(lv, bolt)
+      assert has_element?(lv, ~s(#stock-group-select option[value=""][selected]))
+    end
+
+    test "the group select is a Grouped-view control only", %{conn: conn} do
+      seed_groups!()
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+
+      render_click(element(lv, ~s([phx-click="set_stock_view"][phx-value-view="flat"])))
+
+      refute has_element?(lv, "#stock-group-filter")
+    end
+  end
 end

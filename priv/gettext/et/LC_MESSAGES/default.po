@@ -3247,3 +3247,18 @@ msgstr "Pole midagi genereerida: ühtegi rida ei tellita tarnijalt"
 #, elixir-autogen, elixir-format
 msgid "Also possible:"
 msgstr "Võib olla ka:"
+
+#: lib/phoenix_kit_warehouse/web/components/warehouse_browser.ex
+#, elixir-autogen, elixir-format
+msgid "All"
+msgstr "Kõik"
+
+#: lib/phoenix_kit_warehouse/web/components/warehouse_browser.ex
+#, elixir-autogen, elixir-format
+msgid "No category"
+msgstr "Kategooriata"
+
+#: lib/phoenix_kit_warehouse/web/components/warehouse_browser.ex
+#, elixir-autogen, elixir-format
+msgid "Group"
+msgstr "Grupp"
