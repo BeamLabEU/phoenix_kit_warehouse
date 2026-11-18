@@ -543,9 +543,11 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
   Read-only stock sheet grouped by catalogue → category.
 
   Accepts a flat list of `%{item, quantity, unit_value}` maps where `item`
-  has `:catalogue` and `:category` preloaded. Groups are rendered as DaisyUI
-  collapsible sections (open by default) with a quantity subtotal badge in
-  the catalogue header and a per-category `<tfoot>` subtotal row.
+  has `:catalogue` and `:category` preloaded. Catalogues are DaisyUI
+  collapsible sections (open by default) with quantity and value totals in the
+  header. Each category inside is a collapsible section too, closed until its
+  key is in `expanded_groups` (a chosen `group` is always open); its header
+  shows the item count and the quantity and value totals.
 
   Columns: Item (name + SKU) / Unit / In stock (qty) / Total value.
 
@@ -563,7 +565,21 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
     doc: "Group to show — see `stock_group_filter/1`. Unknown values show everything."
   )
 
+  attr(:expanded_groups, :any,
+    default: MapSet.new(),
+    doc:
+      "Keys (`stock_group_key/2`) of the opened category sections. " <>
+        "Categories start collapsed; a chosen `group` is always shown open."
+  )
+
   def stock_sheet(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :single_group?,
+        resolve_stock_group(assigns.stock_items, assigns.group) != ""
+      )
+
     ~H"""
     <div>
       <%= if @stock_items == [] do %>
@@ -611,17 +627,48 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
               </div>
               <div class="collapse-content px-0 pt-1 pb-0">
                 <%= for {category, category_items} <- catalogue_groups do %>
-                  <% category_name =
-                    if category,
-                      do: localized_name(category, @locale),
-                      else: nil %>
-                  <div class="mb-3 px-2">
+                  <% key = stock_group_key(catalogue, category) %>
+                  <% open? = @single_group? or MapSet.member?(@expanded_groups, key) %>
+                  <%!--
+                    Category sections start collapsed. The open state is a
+                    server-side MapSet (StockLive's :expanded_stock_groups), not
+                    a checkbox, so a re-render never resets it; a chosen group
+                    is forced open and has no toggle.
+                  --%>
+                  <div
+                    id={"stock-group-#{key}"}
+                    class={[
+                      "collapse bg-base-200/30 mb-1",
+                      not @single_group? && "collapse-arrow",
+                      if(open?, do: "collapse-open", else: "collapse-close")
+                    ]}
+                  >
                     <div
-                      :if={category_name}
-                      class="text-sm font-semibold text-base-content/80 py-1 pl-2 mb-1"
+                      class={[
+                        "collapse-title min-h-0 py-1.5 font-medium text-sm flex items-center gap-2",
+                        if(@single_group?, do: "pr-4", else: "pr-10 cursor-pointer")
+                      ]}
+                      phx-click={not @single_group? && "toggle_stock_group"}
+                      phx-value-key={key}
+                      aria-expanded={to_string(open?)}
                     >
-                      {category_name}
+                      <.icon name="hero-folder" class="w-4 h-4 text-base-content/50" />
+                      <span class="flex-1 truncate">
+                        {if category,
+                          do: localized_name(category, @locale),
+                          else: dgettext("default", "No category")}
+                      </span>
+                      <span class="w-16 text-center">
+                        <span class="badge badge-ghost badge-sm">{length(category_items)}</span>
+                      </span>
+                      <span class="w-28 text-right tabular-nums">
+                        {format_quantity(quantity_total(category_items))}
+                      </span>
+                      <span class="w-36 text-right tabular-nums">
+                        <.currency_compact amount={value_total(category_items)} currency="EUR" />
+                      </span>
                     </div>
+                    <div :if={open?} class="collapse-content px-2 pt-0 pb-2">
                     <div class="overflow-x-auto">
                       <table class="table table-sm w-full">
                         <thead>
@@ -684,6 +731,7 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
                           <% end %>
                         </tbody>
                       </table>
+                    </div>
                     </div>
                   </div>
                 <% end %>
@@ -1037,6 +1085,23 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
         end)
 
       {catalogue, by_category}
+    end)
+  end
+
+  # Stable key of one category section inside one catalogue, used for its DOM id
+  # and as the entry in StockLive's :expanded_stock_groups.
+  @doc false
+  def stock_group_key(catalogue, category) do
+    "#{catalogue && catalogue.uuid}--#{(category && category.uuid) || "none"}"
+  end
+
+  defp quantity_total(entries),
+    do: Enum.reduce(entries, Decimal.new(0), &add_decimal(&2, &1.quantity))
+
+  defp value_total(entries) do
+    Enum.reduce(entries, Decimal.new(0), fn
+      %{unit_value: nil}, acc -> acc
+      entry, acc -> add_decimal(acc, Decimal.mult(entry.quantity, entry.unit_value))
     end)
   end
 

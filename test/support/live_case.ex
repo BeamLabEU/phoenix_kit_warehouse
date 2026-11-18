@@ -36,7 +36,25 @@ defmodule PhoenixKitWarehouse.LiveCase do
       import Plug.Conn
       import Phoenix.ConnTest
       import Phoenix.LiveViewTest
+      import PhoenixKitWarehouse.LiveCase, only: [expand_stock_groups: 1]
     end
+  end
+
+  import Phoenix.LiveViewTest
+
+  @doc """
+  Opens every category section of the Grouped stock sheet (they start
+  collapsed) so a test can see the item rows. Returns the rendered HTML.
+  """
+  def expand_stock_groups(lv) do
+    lv
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(~s([phx-click="toggle_stock_group"]))
+    |> LazyHTML.attribute("phx-value-key")
+    |> Enum.each(&render_click(lv, "toggle_stock_group", %{"key" => &1}))
+
+    render(lv)
   end
 
   alias Ecto.Adapters.SQL.Sandbox

@@ -119,6 +119,7 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
       |> assign(:stock_items_loaded?, false)
       |> assign(:stock_rows, [])
       |> assign(:stock_view, stock_view)
+      |> assign(:expanded_stock_groups, MapSet.new())
       |> assign(:warehouses, StockLedger.list_warehouses())
       |> assign(:warehouse_scope, warehouse_scope)
       |> assign(:current_user_uuid, user_uuid)
@@ -321,6 +322,20 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
   @impl true
   def handle_event("set_group", %{"group" => group}, socket) do
     {:noreply, push_url_state(socket, group: group)}
+  end
+
+  # Opens/closes one category section of the Grouped sheet. Per-mount UI state,
+  # like the catalogue tree's expanded sets — deliberately not in the URL.
+  @impl true
+  def handle_event("toggle_stock_group", %{"key" => key}, socket) do
+    expanded = socket.assigns.expanded_stock_groups
+
+    expanded =
+      if MapSet.member?(expanded, key),
+        do: MapSet.delete(expanded, key),
+        else: MapSet.put(expanded, key)
+
+    {:noreply, assign(socket, :expanded_stock_groups, expanded)}
   end
 
   @impl true
@@ -848,7 +863,12 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
           />
         <% else %>
           <%!-- Grouped view (default): catalogue → category tree --%>
-          <WarehouseBrowser.stock_sheet stock_items={@stock_items} group={@group} locale={@locale} />
+          <WarehouseBrowser.stock_sheet
+            stock_items={@stock_items}
+            group={@group}
+            expanded_groups={@expanded_stock_groups}
+            locale={@locale}
+          />
         <% end %>
 
         <%!--

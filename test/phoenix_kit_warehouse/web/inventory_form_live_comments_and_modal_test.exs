@@ -469,7 +469,8 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLiveCommentsAndModalTest do
       {:ok, _} = Warehouse.upsert_quantity(item_b.uuid, "22222", unit_value: nil)
 
       conn = log_in(conn, admin)
-      {:ok, _lv, html} = live(conn, warehouse_path())
+      {:ok, lv, _html} = live(conn, warehouse_path())
+      html = expand_stock_groups(lv)
 
       # Individual quantities visible in item rows
       assert html =~ "11111"

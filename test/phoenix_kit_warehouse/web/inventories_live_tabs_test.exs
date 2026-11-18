@@ -153,7 +153,8 @@ defmodule PhoenixKitWarehouse.Web.InventoriesLiveTabsTest do
       {:ok, _} = Warehouse.upsert_quantity(item_b.uuid, "20", unit_value: Decimal.new("3.00"))
 
       conn = log_in_admin(conn, admin)
-      {:ok, _lv, html} = live(conn, warehouse_path())
+      {:ok, lv, _html} = live(conn, warehouse_path())
+      html = expand_stock_groups(lv)
 
       assert html =~ "Alpha Widget"
       assert html =~ "Beta Gadget"
@@ -187,7 +188,8 @@ defmodule PhoenixKitWarehouse.Web.InventoriesLiveTabsTest do
       {:ok, _} = Warehouse.upsert_quantity(item.uuid, "12", unit_value: nil)
 
       conn = log_in_admin(conn, admin)
-      {:ok, _lv, html} = live(conn, warehouse_path())
+      {:ok, lv, _html} = live(conn, warehouse_path())
+      html = expand_stock_groups(lv)
 
       # The grouped stock sheet renders a per-catalogue section header with a
       # "Total" subtotal (qty + value), in addition to the "Total value" column
@@ -204,7 +206,8 @@ defmodule PhoenixKitWarehouse.Web.InventoriesLiveTabsTest do
       {:ok, _} = Warehouse.upsert_quantity(stocked.uuid, "3", unit_value: nil)
 
       conn = log_in_admin(conn, admin)
-      {:ok, _lv, html} = live(conn, warehouse_path())
+      {:ok, lv, _html} = live(conn, warehouse_path())
+      html = expand_stock_groups(lv)
 
       assert html =~ "Stocked Present"
       refute html =~ "Unstocked Absent"
