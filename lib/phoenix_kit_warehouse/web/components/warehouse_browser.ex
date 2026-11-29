@@ -549,9 +549,9 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
   tracking, set by `Web.StockLive.build_stock_items/1`) — when true, a small
   warning icon renders next to the item name, and the category header carries
   a warning icon with the count of such items, so a closed category still
-  shows it. Missing/false is the default
-  (`Map.get(entry, :below_min?, false)`), so callers that don't track
-  deficits can keep passing the plain `%{item, quantity, unit_value}` shape.
+  shows it. Missing/false is the default (`Map.get(entry, :below_min?, false)`),
+  so callers that don't track deficits can keep passing the plain
+  `%{item, quantity, unit_value}` shape.
 
   ## Events
 
@@ -560,9 +560,8 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
     * `"show_product_card"` with `%{"uuid" => item_uuid}` — a row was clicked.
     * `"toggle_stock_group"` with `%{"key" => key}` — a category header was
       clicked. `key` is a `stock_group_key/2` value; add it to (or remove it
-      from) the set passed back as `expanded_groups`. Keys that do not belong
-      to a section of the current `stock_items` should be ignored (see
-      `stock_group_keys/1`).
+      from) the set passed back as `expanded_groups`. Ignore keys that are not
+      in `stock_group_keys/1` for the current `stock_items`.
 
   Without a `"toggle_stock_group"` clause a click raises
   `FunctionClauseError` in the host.
@@ -658,23 +657,14 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
                     ]}
                   >
                     <div class={[
-                      "collapse-title min-h-0 py-1.5 font-medium text-sm",
+                      "collapse-title relative min-h-0 py-1.5 font-medium text-sm",
                       if(@single_group?, do: "pr-4", else: "pr-10")
                     ]}>
-                      <%!--
-                        A real button, so a category opens from the keyboard.
-                        A chosen group is always open and has nothing to toggle,
-                        so its button is disabled. aria-controls points at the
-                        content region, which only exists while open.
-                      --%>
-                      <button
-                        type="button"
-                        class="flex w-full items-center gap-2 text-left enabled:cursor-pointer"
-                        phx-click={not @single_group? && "toggle_stock_group"}
-                        phx-value-key={key}
-                        disabled={@single_group?}
-                        aria-expanded={to_string(open?)}
-                        aria-controls={open? && "#{section_id}-content"}
+                      <.category_title
+                        toggle?={not @single_group?}
+                        key={key}
+                        open?={open?}
+                        controls={"#{section_id}-content"}
                       >
                         <.icon name="hero-folder" class="w-4 h-4 text-base-content/50" />
                         <span class="flex-1 truncate">
@@ -688,7 +678,8 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
                           title={dgettext("default", "Below minimum stock")}
                         >
                           <.icon name="hero-exclamation-triangle" class="w-3.5 h-3.5 shrink-0" />
-                          {below_min}
+                          <span class="sr-only">{dgettext("default", "Below minimum stock")}</span>
+                          <span id={"#{section_id}-below-min"}>{below_min}</span>
                         </span>
                         <span class="w-16 text-center">
                           <span class="badge badge-ghost badge-sm">{length(category_items)}</span>
@@ -699,7 +690,7 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
                         <span class="w-36 text-right tabular-nums">
                           <.currency_compact amount={value_total(category_items)} currency="EUR" />
                         </span>
-                      </button>
+                      </.category_title>
                     </div>
                     <div :if={open?} id={"#{section_id}-content"} class="collapse-content px-2 pt-0 pb-2">
                       <div class="overflow-x-auto">
@@ -773,6 +764,40 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
           <% end %>
         </div>
       <% end %>
+    </div>
+    """
+  end
+
+  # The title row of a category section. A real button, so a category opens from
+  # the keyboard; its ::after stretches it over the whole title, padding and
+  # arrow included. A chosen group is always open and has nothing to toggle, so
+  # it gets a plain div (no button, no aria-expanded). aria-controls points at
+  # the content region, which only exists while the section is open.
+  attr(:toggle?, :boolean, required: true)
+  attr(:key, :string, required: true)
+  attr(:open?, :boolean, required: true)
+  attr(:controls, :string, required: true)
+  slot(:inner_block, required: true)
+
+  defp category_title(%{toggle?: true} = assigns) do
+    ~H"""
+    <button
+      type="button"
+      class="flex w-full items-center gap-2 text-left cursor-pointer after:absolute after:inset-0"
+      phx-click="toggle_stock_group"
+      phx-value-key={@key}
+      aria-expanded={to_string(@open?)}
+      aria-controls={@open? && @controls}
+    >
+      {render_slot(@inner_block)}
+    </button>
+    """
+  end
+
+  defp category_title(assigns) do
+    ~H"""
+    <div class="flex w-full items-center gap-2 text-left">
+      {render_slot(@inner_block)}
     </div>
     """
   end
@@ -1121,15 +1146,18 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
     end)
   end
 
-  # Stable key of one category section inside one catalogue, used for its DOM id
-  # and as the entry in StockLive's :expanded_stock_groups.
-  @doc false
+  @doc """
+  Stable key of the category section `category` inside `catalogue` (either may
+  be `nil`): the section's DOM id suffix and its entry in `expanded_groups`.
+  """
   def stock_group_key(catalogue, category) do
     "#{catalogue && catalogue.uuid}--#{(category && category.uuid) || "none"}"
   end
 
-  # Keys of every category section `stock_sheet/1` can render for `items`.
-  @doc false
+  @doc """
+  Keys (`stock_group_key/2`) of every category section `stock_sheet/1` can
+  render for `stock_items` — the keys a `"toggle_stock_group"` event may carry.
+  """
   def stock_group_keys(items) do
     for {catalogue, by_category} <- group_stock_items(items),
         {category, _entries} <- by_category,

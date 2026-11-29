@@ -589,12 +589,25 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
       assert has_element?(lv, "##{content_id}")
     end
 
-    test "a chosen group is open and its header button is disabled", %{conn: conn} do
+    test "a chosen group is open and its header is not a control", %{conn: conn} do
       g = seed_groups!()
       {:ok, lv, _html} = live(login(conn, admin()), path() <> "?group=#{g.bolts.uuid}")
 
-      assert has_element?(lv, "#{section(g.cat, g.bolts)} button[aria-expanded=true][disabled]")
+      assert has_element?(lv, "#{section(g.cat, g.bolts)}.collapse-open .collapse-title")
+      assert row?(lv, g.bolt_1)
+      refute has_element?(lv, "#{section(g.cat, g.bolts)} button")
+      refute has_element?(lv, "#{section(g.cat, g.bolts)} [aria-expanded]")
       refute has_element?(lv, "#{section(g.cat, g.bolts)} [phx-click='toggle_stock_group']")
+    end
+
+    test "the header button covers the whole title", %{conn: conn} do
+      g = seed_groups!()
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+
+      assert has_element?(
+               lv,
+               "#{section(g.cat, g.bolts)} .collapse-title.relative > button.after\\:absolute.after\\:inset-0"
+             )
     end
 
     test "a closed category still shows how many of its items are below minimum", %{
@@ -602,17 +615,23 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
     } do
       g = seed_groups!()
       {:ok, _} = MinStockSettings.set_min_quantity(g.bolt_1.uuid, "5")
+      {:ok, _} = MinStockSettings.set_min_quantity(g.bolt_2.uuid, "5")
       {:ok, lv, _html} = live(login(conn, admin()), path())
 
       assert has_element?(lv, "#{section(g.cat, g.bolts)}.collapse-close")
       refute row?(lv, g.bolt_1)
 
-      assert has_element?(
-               lv,
-               "#{section(g.cat, g.bolts)} button .text-error[title] .hero-exclamation-triangle"
-             )
+      count = "#{section(g.cat, g.bolts)} button .text-error"
+      assert has_element?(lv, "#{count} .hero-exclamation-triangle")
+      assert has_element?(lv, "#{count} .sr-only", "Below minimum stock")
 
-      assert has_element?(lv, "#{section(g.cat, g.bolts)} button .text-error", "1")
+      assert lv
+             |> element("#{section(g.cat, g.bolts)}-below-min")
+             |> render()
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.text()
+             |> String.trim() == "2"
+
       refute has_element?(lv, "#{section(g.cat, g.nuts)} .hero-exclamation-triangle")
     end
 

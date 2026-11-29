@@ -25,10 +25,11 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
   Deficits` / `MinStockSettings`), always computed across every warehouse
   regardless of `:warehouse_scope` (same as `Deficits.available_by_item/0`).
   Grouped shows a light warning icon next to items below their configured
-  minimum, and on the header of a category holding any (with their count),
-  so a closed category still shows it; Flat additionally exposes `Min. quantity` (inline-editable),
-  `Available`, and `Deficit` columns, a per-row highlight, a "Deficit"
-  filter, and a "Create supplier order" action button on deficit rows.
+  minimum, and on the header of a category holding any (with their count), so
+  a closed category still shows it; Flat additionally exposes `Min. quantity`
+  (inline-editable), `Available`, and `Deficit` columns, a per-row highlight,
+  a "Deficit" filter, and a "Create supplier order" action button on deficit
+  rows.
 
   Admin-chrome pattern: self-wrapping render with `LayoutWrapper.app_layout`
   so the page title lands in the global admin header (see `:self_wrapped_layout`
