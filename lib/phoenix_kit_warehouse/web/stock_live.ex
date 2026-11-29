@@ -4,7 +4,12 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
 
   Two views, toggled per-user:
   - **Grouped** (default): read-only catalogue/category tree via
-    `WarehouseBrowser.stock_sheet`.
+    `WarehouseBrowser.stock_sheet`. A group picker next to the view toggle
+    (`WarehouseBrowser.stock_group_filter`) narrows the sheet to one category
+    or to the items without a category; the choice lives in the `?group=` URL
+    param. Each category is a collapsible section that starts closed — which
+    sections are open is per-mount state (`:expanded_stock_groups`), and a
+    chosen group is always shown open.
   - **Flat**: full table-parity view backed by `PhoenixKitWarehouse.ColumnConfig.Stock`
     — global search, per-column filtering, sorting, and configurable columns.
 
@@ -20,7 +25,8 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
   Deficits` / `MinStockSettings`), always computed across every warehouse
   regardless of `:warehouse_scope` (same as `Deficits.available_by_item/0`).
   Grouped shows a light warning icon next to items below their configured
-  minimum; Flat additionally exposes `Min. quantity` (inline-editable),
+  minimum, and on the header of a category holding any (with their count),
+  so a closed category still shows it; Flat additionally exposes `Min. quantity` (inline-editable),
   `Available`, and `Deficit` columns, a per-row highlight, a "Deficit"
   filter, and a "Create supplier order" action button on deficit rows.
 
@@ -326,16 +332,21 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
 
   # Opens/closes one category section of the Grouped sheet. Per-mount UI state,
   # like the catalogue tree's expanded sets — deliberately not in the URL.
+  # Keys that match no section of the current sheet are ignored.
   @impl true
   def handle_event("toggle_stock_group", %{"key" => key}, socket) do
-    expanded = socket.assigns.expanded_stock_groups
+    if key in WarehouseBrowser.stock_group_keys(socket.assigns.stock_items) do
+      expanded = socket.assigns.expanded_stock_groups
 
-    expanded =
-      if MapSet.member?(expanded, key),
-        do: MapSet.delete(expanded, key),
-        else: MapSet.put(expanded, key)
+      expanded =
+        if MapSet.member?(expanded, key),
+          do: MapSet.delete(expanded, key),
+          else: MapSet.put(expanded, key)
 
-    {:noreply, assign(socket, :expanded_stock_groups, expanded)}
+      {:noreply, assign(socket, :expanded_stock_groups, expanded)}
+    else
+      {:noreply, socket}
+    end
   end
 
   @impl true

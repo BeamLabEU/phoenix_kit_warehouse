@@ -421,8 +421,8 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
   Categories sit under an `<optgroup>` per catalogue when there are several.
 
   The value is `""` (all), `"none"` (items without a category) or a category
-  uuid. `resolve_stock_group/2` turns anything unknown into `""`, so a stale
-  link or an emptied group never produces a blank sheet.
+  uuid. Anything unknown is treated as `""`, so a stale link or an emptied
+  group never produces a blank sheet.
   """
   attr(:stock_items, :list, required: true)
   attr(:locale, :string, required: true)
@@ -498,28 +498,22 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
     """
   end
 
-  @doc """
-  The group to apply for `group`: `"none"` and category uuids are kept only
-  while some item in `stock_items` matches them, anything else is `""` (all).
-  """
-  def resolve_stock_group(_items, ""), do: ""
+  # The group to apply for `group`: "none" and category uuids are kept only
+  # while some item matches them, anything else is "" (all).
+  defp resolve_stock_group(_items, ""), do: ""
 
-  def resolve_stock_group(items, "none"),
+  defp resolve_stock_group(items, "none"),
     do: if(Enum.any?(items, &(category_uuid(&1) == nil)), do: "none", else: "")
 
-  def resolve_stock_group(items, group) when is_binary(group),
+  defp resolve_stock_group(items, group) when is_binary(group),
     do: if(Enum.any?(items, &(category_uuid(&1) == group)), do: group, else: "")
 
-  def resolve_stock_group(_items, _group), do: ""
+  defp resolve_stock_group(_items, _group), do: ""
 
-  @doc "The `stock_items` that belong to `group` (see `resolve_stock_group/2`)."
-  def filter_stock_items(items, group) do
-    case resolve_stock_group(items, group) do
-      "" -> items
-      "none" -> Enum.filter(items, &(category_uuid(&1) == nil))
-      uuid -> Enum.filter(items, &(category_uuid(&1) == uuid))
-    end
-  end
+  # The items that belong to an already resolved group.
+  defp filter_stock_items(items, ""), do: items
+  defp filter_stock_items(items, "none"), do: Enum.filter(items, &(category_uuid(&1) == nil))
+  defp filter_stock_items(items, uuid), do: Enum.filter(items, &(category_uuid(&1) == uuid))
 
   defp category_uuid(%{item: %{category: %{uuid: uuid}}}), do: uuid
   defp category_uuid(_entry), do: nil
@@ -553,9 +547,25 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
 
   Entries may optionally carry a `:below_min?` boolean (§5 — deficit
   tracking, set by `Web.StockLive.build_stock_items/1`) — when true, a small
-  warning icon renders next to the item name. Missing/false is the default
+  warning icon renders next to the item name, and the category header carries
+  a warning icon with the count of such items, so a closed category still
+  shows it. Missing/false is the default
   (`Map.get(entry, :below_min?, false)`), so callers that don't track
   deficits can keep passing the plain `%{item, quantity, unit_value}` shape.
+
+  ## Events
+
+  The host LiveView must handle two events raised by the sheet:
+
+    * `"show_product_card"` with `%{"uuid" => item_uuid}` — a row was clicked.
+    * `"toggle_stock_group"` with `%{"key" => key}` — a category header was
+      clicked. `key` is a `stock_group_key/2` value; add it to (or remove it
+      from) the set passed back as `expanded_groups`. Keys that do not belong
+      to a section of the current `stock_items` should be ignored (see
+      `stock_group_keys/1`).
+
+  Without a `"toggle_stock_group"` clause a click raises
+  `FunctionClauseError` in the host.
   """
   attr(:stock_items, :list, required: true)
   attr(:locale, :string, required: true)
@@ -573,11 +583,14 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
   )
 
   def stock_sheet(assigns) do
+    group = resolve_stock_group(assigns.stock_items, assigns.group)
+
     assigns =
-      assign(
-        assigns,
-        :single_group?,
-        resolve_stock_group(assigns.stock_items, assigns.group) != ""
+      assigns
+      |> assign(:single_group?, group != "")
+      |> assign(
+        :grouped,
+        assigns.stock_items |> filter_stock_items(group) |> group_stock_items()
       )
 
     ~H"""
@@ -588,9 +601,8 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
           <p class="text-sm">{dgettext("default", "No items in stock.")}</p>
         </div>
       <% else %>
-        <% grouped = @stock_items |> filter_stock_items(@group) |> group_stock_items() %>
         <div class="flex flex-col gap-2">
-          <%= for {catalogue, catalogue_groups} <- grouped do %>
+          <%= for {catalogue, catalogue_groups} <- @grouped do %>
             <% catalogue_qty_total =
               Enum.reduce(catalogue_groups, Decimal.new(0), fn {_cat, items}, acc ->
                 Enum.reduce(items, acc, fn entry, inner ->
@@ -628,7 +640,9 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
               <div class="collapse-content px-0 pt-1 pb-0">
                 <%= for {category, category_items} <- catalogue_groups do %>
                   <% key = stock_group_key(catalogue, category) %>
+                  <% section_id = "stock-group-#{key}" %>
                   <% open? = @single_group? or MapSet.member?(@expanded_groups, key) %>
+                  <% below_min = Enum.count(category_items, &Map.get(&1, :below_min?, false)) %>
                   <%!--
                     Category sections start collapsed. The open state is a
                     server-side MapSet (StockLive's :expanded_stock_groups), not
@@ -636,102 +650,121 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
                     is forced open and has no toggle.
                   --%>
                   <div
-                    id={"stock-group-#{key}"}
+                    id={section_id}
                     class={[
                       "collapse bg-base-200/30 mb-1",
                       not @single_group? && "collapse-arrow",
                       if(open?, do: "collapse-open", else: "collapse-close")
                     ]}
                   >
-                    <div
-                      class={[
-                        "collapse-title min-h-0 py-1.5 font-medium text-sm flex items-center gap-2",
-                        if(@single_group?, do: "pr-4", else: "pr-10 cursor-pointer")
-                      ]}
-                      phx-click={not @single_group? && "toggle_stock_group"}
-                      phx-value-key={key}
-                      aria-expanded={to_string(open?)}
-                    >
-                      <.icon name="hero-folder" class="w-4 h-4 text-base-content/50" />
-                      <span class="flex-1 truncate">
-                        {if category,
-                          do: localized_name(category, @locale),
-                          else: dgettext("default", "No category")}
-                      </span>
-                      <span class="w-16 text-center">
-                        <span class="badge badge-ghost badge-sm">{length(category_items)}</span>
-                      </span>
-                      <span class="w-28 text-right tabular-nums">
-                        {format_quantity(quantity_total(category_items))}
-                      </span>
-                      <span class="w-36 text-right tabular-nums">
-                        <.currency_compact amount={value_total(category_items)} currency="EUR" />
-                      </span>
+                    <div class={[
+                      "collapse-title min-h-0 py-1.5 font-medium text-sm",
+                      if(@single_group?, do: "pr-4", else: "pr-10")
+                    ]}>
+                      <%!--
+                        A real button, so a category opens from the keyboard.
+                        A chosen group is always open and has nothing to toggle,
+                        so its button is disabled. aria-controls points at the
+                        content region, which only exists while open.
+                      --%>
+                      <button
+                        type="button"
+                        class="flex w-full items-center gap-2 text-left enabled:cursor-pointer"
+                        phx-click={not @single_group? && "toggle_stock_group"}
+                        phx-value-key={key}
+                        disabled={@single_group?}
+                        aria-expanded={to_string(open?)}
+                        aria-controls={open? && "#{section_id}-content"}
+                      >
+                        <.icon name="hero-folder" class="w-4 h-4 text-base-content/50" />
+                        <span class="flex-1 truncate">
+                          {if category,
+                            do: localized_name(category, @locale),
+                            else: dgettext("default", "No category")}
+                        </span>
+                        <span
+                          :if={below_min > 0}
+                          class="inline-flex items-center gap-0.5 text-xs text-error"
+                          title={dgettext("default", "Below minimum stock")}
+                        >
+                          <.icon name="hero-exclamation-triangle" class="w-3.5 h-3.5 shrink-0" />
+                          {below_min}
+                        </span>
+                        <span class="w-16 text-center">
+                          <span class="badge badge-ghost badge-sm">{length(category_items)}</span>
+                        </span>
+                        <span class="w-28 text-right tabular-nums">
+                          {format_quantity(quantity_total(category_items))}
+                        </span>
+                        <span class="w-36 text-right tabular-nums">
+                          <.currency_compact amount={value_total(category_items)} currency="EUR" />
+                        </span>
+                      </button>
                     </div>
-                    <div :if={open?} class="collapse-content px-2 pt-0 pb-2">
-                    <div class="overflow-x-auto">
-                      <table class="table table-sm w-full">
-                        <thead>
-                          <tr>
-                            <th>{dgettext("default", "Item")}</th>
-                            <th class="w-16 text-center">{dgettext("default", "Unit")}</th>
-                            <th class="w-28 text-right">{dgettext("default", "In stock")}</th>
-                            <th class="w-36 text-right">{dgettext("default", "Total value")}</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          <%= for entry <- category_items do %>
-                            <%!--
-                              The whole row opens the catalogue's product card
-                              (handled by StockLive). Nothing in this row is
-                              interactive on its own, so a row-level click has
-                              nothing to collide with.
-                            --%>
-                            <tr
-                              class="hover cursor-pointer"
-                              phx-click="show_product_card"
-                              phx-value-uuid={entry.item.uuid}
-                            >
-                              <td>
-                                <div class="font-medium flex items-center gap-1">
-                                  {localized_name(entry.item, @locale)}
-                                  <span
-                                    :if={Map.get(entry, :below_min?, false)}
-                                    title={dgettext("default", "Below minimum stock")}
-                                  >
-                                    <.icon
-                                      name="hero-exclamation-triangle"
-                                      class="w-3.5 h-3.5 text-error shrink-0"
-                                    />
-                                  </span>
-                                </div>
-                                <div
-                                  :if={entry.item.sku}
-                                  class="text-xs text-base-content/40 font-mono"
-                                >
-                                  {entry.item.sku}
-                                </div>
-                              </td>
-                              <td class="text-center text-xs text-base-content/60">
-                                {unit_label(entry.item.unit)}
-                              </td>
-                              <td class="text-right font-medium tabular-nums">
-                                {format_quantity(entry.quantity)}
-                              </td>
-                              <td class="text-right">
-                                <%= if entry.unit_value do %>
-                                  <span class="tabular-nums">
-                                    <.currency_compact amount={Decimal.mult(entry.quantity, entry.unit_value)} currency="EUR" />
-                                  </span>
-                                <% else %>
-                                  <span class="text-base-content/30">—</span>
-                                <% end %>
-                              </td>
+                    <div :if={open?} id={"#{section_id}-content"} class="collapse-content px-2 pt-0 pb-2">
+                      <div class="overflow-x-auto">
+                        <table class="table table-sm w-full">
+                          <thead>
+                            <tr>
+                              <th>{dgettext("default", "Item")}</th>
+                              <th class="w-16 text-center">{dgettext("default", "Unit")}</th>
+                              <th class="w-28 text-right">{dgettext("default", "In stock")}</th>
+                              <th class="w-36 text-right">{dgettext("default", "Total value")}</th>
                             </tr>
-                          <% end %>
-                        </tbody>
-                      </table>
-                    </div>
+                          </thead>
+                          <tbody>
+                            <%= for entry <- category_items do %>
+                              <%!--
+                                The whole row opens the catalogue's product card
+                                (handled by StockLive). Nothing in this row is
+                                interactive on its own, so a row-level click has
+                                nothing to collide with.
+                              --%>
+                              <tr
+                                class="hover cursor-pointer"
+                                phx-click="show_product_card"
+                                phx-value-uuid={entry.item.uuid}
+                              >
+                                <td>
+                                  <div class="font-medium flex items-center gap-1">
+                                    {localized_name(entry.item, @locale)}
+                                    <span
+                                      :if={Map.get(entry, :below_min?, false)}
+                                      title={dgettext("default", "Below minimum stock")}
+                                    >
+                                      <.icon
+                                        name="hero-exclamation-triangle"
+                                        class="w-3.5 h-3.5 text-error shrink-0"
+                                      />
+                                    </span>
+                                  </div>
+                                  <div
+                                    :if={entry.item.sku}
+                                    class="text-xs text-base-content/40 font-mono"
+                                  >
+                                    {entry.item.sku}
+                                  </div>
+                                </td>
+                                <td class="text-center text-xs text-base-content/60">
+                                  {unit_label(entry.item.unit)}
+                                </td>
+                                <td class="text-right font-medium tabular-nums">
+                                  {format_quantity(entry.quantity)}
+                                </td>
+                                <td class="text-right">
+                                  <%= if entry.unit_value do %>
+                                    <span class="tabular-nums">
+                                      <.currency_compact amount={Decimal.mult(entry.quantity, entry.unit_value)} currency="EUR" />
+                                    </span>
+                                  <% else %>
+                                    <span class="text-base-content/30">—</span>
+                                  <% end %>
+                                </td>
+                              </tr>
+                            <% end %>
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
                   </div>
                 <% end %>
@@ -1093,6 +1126,14 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
   @doc false
   def stock_group_key(catalogue, category) do
     "#{catalogue && catalogue.uuid}--#{(category && category.uuid) || "none"}"
+  end
+
+  # Keys of every category section `stock_sheet/1` can render for `items`.
+  @doc false
+  def stock_group_keys(items) do
+    for {catalogue, by_category} <- group_stock_items(items),
+        {category, _entries} <- by_category,
+        do: stock_group_key(catalogue, category)
   end
 
   defp quantity_total(entries),

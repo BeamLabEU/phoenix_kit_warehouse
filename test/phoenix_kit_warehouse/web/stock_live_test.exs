@@ -572,6 +572,61 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
       refute row?(lv, g.bolt_1)
     end
 
+    test "the category header is a button carrying aria-expanded and aria-controls", %{
+      conn: conn
+    } do
+      g = seed_groups!()
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+      button = "#{section(g.cat, g.bolts)} button[type=button][phx-click='toggle_stock_group']"
+
+      assert has_element?(lv, "#{button}[aria-expanded=false]:not([disabled])")
+      refute has_element?(lv, "#{button}[aria-controls]")
+
+      toggle(lv, g.cat, g.bolts)
+
+      content_id = "#{String.replace_prefix(section(g.cat, g.bolts), "#", "")}-content"
+      assert has_element?(lv, "#{button}[aria-expanded=true][aria-controls='#{content_id}']")
+      assert has_element?(lv, "##{content_id}")
+    end
+
+    test "a chosen group is open and its header button is disabled", %{conn: conn} do
+      g = seed_groups!()
+      {:ok, lv, _html} = live(login(conn, admin()), path() <> "?group=#{g.bolts.uuid}")
+
+      assert has_element?(lv, "#{section(g.cat, g.bolts)} button[aria-expanded=true][disabled]")
+      refute has_element?(lv, "#{section(g.cat, g.bolts)} [phx-click='toggle_stock_group']")
+    end
+
+    test "a closed category still shows how many of its items are below minimum", %{
+      conn: conn
+    } do
+      g = seed_groups!()
+      {:ok, _} = MinStockSettings.set_min_quantity(g.bolt_1.uuid, "5")
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+
+      assert has_element?(lv, "#{section(g.cat, g.bolts)}.collapse-close")
+      refute row?(lv, g.bolt_1)
+
+      assert has_element?(
+               lv,
+               "#{section(g.cat, g.bolts)} button .text-error[title] .hero-exclamation-triangle"
+             )
+
+      assert has_element?(lv, "#{section(g.cat, g.bolts)} button .text-error", "1")
+      refute has_element?(lv, "#{section(g.cat, g.nuts)} .hero-exclamation-triangle")
+    end
+
+    test "toggling a key that is not a section of the sheet is ignored", %{conn: conn} do
+      g = seed_groups!()
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+
+      render_click(lv, "toggle_stock_group", %{"key" => "no-such-section"})
+
+      assert has_element?(lv, "#{section(g.cat, g.bolts)}.collapse-close")
+      toggle(lv, g.cat, g.bolts)
+      assert has_element?(lv, "#{section(g.cat, g.bolts)}.collapse-open")
+    end
+
     test "the uncategorised block is a collapsible section too", %{conn: conn} do
       g = seed_groups!()
       {:ok, lv, _html} = live(login(conn, admin()), path())
@@ -677,6 +732,33 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
 
       assert row?(lv, washer)
       refute row?(lv, g.nut)
+    end
+
+    test "an item without a catalogue is listed under an Uncategorized optgroup" do
+      shelf = %{uuid: "11111111-1111-1111-1111-111111111111", name: "Shelf A"}
+      bin = %{uuid: "22222222-2222-2222-2222-222222222222", name: "Loose bin"}
+
+      entry = fn catalogue, category ->
+        %{
+          item: %{uuid: Ecto.UUID.generate(), catalogue: catalogue, category: category},
+          quantity: Decimal.new(1),
+          unit_value: nil
+        }
+      end
+
+      html =
+        render_component(&WarehouseBrowser.stock_group_filter/1,
+          stock_items: [entry.(shelf, shelf), entry.(nil, bin)],
+          locale: "en",
+          group: ""
+        )
+
+      doc = LazyHTML.from_fragment(html)
+
+      assert doc |> LazyHTML.query(~s(optgroup[label="Uncategorized"] option)) |> Enum.count() ==
+               1
+
+      assert doc |> LazyHTML.query(~s(optgroup[label="Shelf A"] option)) |> Enum.count() == 1
     end
 
     test "counts follow the selected warehouse", %{conn: conn} do
