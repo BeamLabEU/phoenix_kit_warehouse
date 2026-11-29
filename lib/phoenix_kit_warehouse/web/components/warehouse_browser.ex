@@ -658,7 +658,7 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
                   >
                     <div class={[
                       "collapse-title relative min-h-0 py-1.5 font-medium text-sm",
-                      if(@single_group?, do: "pr-4", else: "pr-10")
+                      if(@single_group?, do: "pr-4 cursor-default", else: "pr-10")
                     ]}>
                       <.category_title
                         toggle?={not @single_group?}
@@ -674,7 +674,7 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
                         </span>
                         <span
                           :if={below_min > 0}
-                          class="inline-flex items-center gap-0.5 text-xs text-error"
+                          class="relative z-10 inline-flex items-center gap-0.5 text-xs text-error"
                           title={dgettext("default", "Below minimum stock")}
                         >
                           <.icon name="hero-exclamation-triangle" class="w-3.5 h-3.5 shrink-0" />

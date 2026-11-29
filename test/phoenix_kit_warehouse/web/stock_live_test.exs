@@ -580,6 +580,7 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
       button = "#{section(g.cat, g.bolts)} button[type=button][phx-click='toggle_stock_group']"
 
       assert has_element?(lv, "#{button}[aria-expanded=false]:not([disabled])")
+      refute has_element?(lv, "#{section(g.cat, g.bolts)} .collapse-title.cursor-default")
       refute has_element?(lv, "#{button}[aria-controls]")
 
       toggle(lv, g.cat, g.bolts)
@@ -593,7 +594,11 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
       g = seed_groups!()
       {:ok, lv, _html} = live(login(conn, admin()), path() <> "?group=#{g.bolts.uuid}")
 
-      assert has_element?(lv, "#{section(g.cat, g.bolts)}.collapse-open .collapse-title")
+      assert has_element?(
+               lv,
+               "#{section(g.cat, g.bolts)}.collapse-open .collapse-title.cursor-default"
+             )
+
       assert row?(lv, g.bolt_1)
       refute has_element?(lv, "#{section(g.cat, g.bolts)} button")
       refute has_element?(lv, "#{section(g.cat, g.bolts)} [aria-expanded]")
@@ -624,6 +629,8 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
       count = "#{section(g.cat, g.bolts)} button .text-error"
       assert has_element?(lv, "#{count} .hero-exclamation-triangle")
       assert has_element?(lv, "#{count} .sr-only", "Below minimum stock")
+      # lifted above the button's stretched ::after, so its tooltip stays hoverable
+      assert has_element?(lv, "#{count}.relative.z-10[title]")
 
       assert lv
              |> element("#{section(g.cat, g.bolts)}-below-min")
