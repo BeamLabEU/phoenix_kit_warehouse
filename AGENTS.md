@@ -211,7 +211,7 @@ JavaScript is the hand-written bundle
   module's, since hook names are shared by every bundle in the host. Tests:
   `test/js/*.cjs` (`node --test`, also run by `mix test`) and
   `test/phoenix_kit_warehouse/web/js_hooks_test.exs`, which fails on a
-  `phx-hook` the bundle does not declare.
+  `phx-hook` that neither the bundle nor core declares.
 - **No inline event handlers** (`onclick=`, `onsubmit=` …): no nonce covers an
   attribute. Use a `phx-` binding or a `Phoenix.LiveView.JS` command. A form that
   saves on `phx-change` and must never be submitted takes

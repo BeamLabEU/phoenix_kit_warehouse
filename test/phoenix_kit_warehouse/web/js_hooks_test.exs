@@ -57,13 +57,18 @@ defmodule PhoenixKitWarehouse.Web.JSHooksTest do
     assert output |> String.trim() |> String.split(",") |> Enum.sort() == Enum.sort(hooks)
   end
 
-  test "every phx-hook named in lib/ is one the bundle declares" do
+  test "every phx-hook named in lib/ is one the bundle or core declares" do
     [%{hooks: hooks}] = PhoenixKitWarehouse.js_sources()
+    core = core_hook_names()
+
+    # Guards the reading of core's files: a pattern that stopped matching would
+    # leave every core hook reported as unknown.
+    assert "RowMenu" in core and "SortableGrid" in core
 
     unknown =
       for {path, tag} <- hooked_tags(),
           name = hook_name(tag),
-          name not in hooks,
+          name not in hooks and name not in core,
           do: "#{path}: #{inspect(name)}"
 
     assert unknown == []
@@ -79,6 +84,20 @@ defmodule PhoenixKitWarehouse.Web.JSHooksTest do
       for {path, tag} <- tags, not (tag =~ ~r/\sid=["{]/), do: "#{path}:\n#{tag}"
 
     assert without_id == []
+  end
+
+  # The hooks core's own JS registers, read from the files it ships, so there is
+  # no list to keep in step.
+  defp core_hook_names do
+    :phoenix_kit
+    |> :code.priv_dir()
+    |> Path.join("static/assets/phoenix_kit*.js")
+    |> Path.wildcard()
+    |> Enum.flat_map(fn path ->
+      ~r/PhoenixKit(?:Admin)?Hooks\.([A-Za-z0-9_]+)\s*=(?!=)/
+      |> Regex.scan(File.read!(path), capture: :all_but_first)
+      |> List.flatten()
+    end)
   end
 
   # `phx-hook={…}` has no literal name to check, so it is reported as unknown.

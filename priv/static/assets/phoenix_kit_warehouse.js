@@ -6,6 +6,7 @@ window.PhoenixKitWarehouseHooks = window.PhoenixKitWarehouseHooks || {};
 (function () {
   // A plain (or Shift) Enter, outside IME composition. Safari reports the Enter
   // that confirms a composition after `compositionend`, as key code 229.
+  // Ctrl/Meta/Alt+Enter are left to the browser, so they may still submit the form.
   function isCommitKey(e) {
     return (
       e.key === "Enter" &&
