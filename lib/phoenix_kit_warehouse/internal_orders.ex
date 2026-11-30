@@ -26,6 +26,7 @@ defmodule PhoenixKitWarehouse.InternalOrders do
   alias PhoenixKitWarehouse.DraftTrash
   alias PhoenixKitWarehouse.InternalOrder
   alias PhoenixKitWarehouse.LineExplanation
+  alias PhoenixKitWarehouse.LineOptions
   alias PhoenixKitWarehouse.SourceKinds
   alias PhoenixKitWarehouse.StockLedger
 
@@ -291,7 +292,7 @@ defmodule PhoenixKitWarehouse.InternalOrders do
 
   - Locks the row FOR UPDATE and re-checks status == "draft" (prevents
     double-posting of the same draft).
-  - Deduplicates lines by item_uuid.
+  - Deduplicates lines by item and options (`LineOptions.line_key/1`).
   - Flips status → "posted", sets posted_at and performed_by_uuid.
   - Does NOT write any stock rows.
 
@@ -308,7 +309,7 @@ defmodule PhoenixKitWarehouse.InternalOrders do
       order.uuid
       |> lock_status_step("draft", :not_draft)
       |> Ecto.Multi.run(:order, fn repo, %{lock_status: locked} ->
-        lines = Enum.uniq_by(locked.lines, & &1["item_uuid"])
+        lines = Enum.uniq_by(locked.lines, &LineOptions.line_key/1)
 
         %{locked | lines: lines}
         |> InternalOrder.post_changeset(performed_by_uuid)
@@ -480,7 +481,7 @@ defmodule PhoenixKitWarehouse.InternalOrders do
   `selected_refs` is a list of `%{"type" => "order" | "sub_order", "uuid" => uuid}`.
   For each source, builds lines via the registered `SourceKinds.build_lines/3`
   callback. Lines are merged into the order's current lines, summing
-  required_quantity by item_uuid. New source refs are appended to source_refs
+  required_quantity by item and options (`LineOptions.line_key/1`). New source refs are appended to source_refs
   (deduped). Saves via update_draft. Returns {:ok, order} or {:error, reason}.
   Draft-only.
   """
@@ -502,11 +503,12 @@ defmodule PhoenixKitWarehouse.InternalOrders do
         source_committed = Map.get(committed, ref["uuid"], %{})
 
         clamped_lines =
-          Enum.map(raw_lines, fn line ->
-            required = parse_decimal(line["required_quantity"])
-            already = Map.get(source_committed, line["item_uuid"], Decimal.new(0))
-            remaining = Decimal.max(Decimal.new(0), Decimal.sub(required, already))
-            Map.put(line, "required_quantity", StockLedger.format_quantity(remaining))
+          raw_lines
+          |> LineOptions.outstanding("required_quantity", source_committed)
+          |> Enum.map(fn {line, remaining} ->
+            line
+            |> LineOptions.carry(line)
+            |> Map.put("required_quantity", StockLedger.format_quantity(remaining))
           end)
 
         {ref, clamped_lines}
@@ -518,9 +520,9 @@ defmodule PhoenixKitWarehouse.InternalOrders do
 
     merged =
       Enum.reduce(incoming_lines, existing, fn new_line, acc ->
-        item_uuid = new_line["item_uuid"]
+        line_key = LineOptions.line_key(new_line)
 
-        case Enum.find_index(acc, &(&1["item_uuid"] == item_uuid)) do
+        case Enum.find_index(acc, &(LineOptions.line_key(&1) == line_key)) do
           nil ->
             acc ++ [new_line]
 
@@ -539,10 +541,7 @@ defmodule PhoenixKitWarehouse.InternalOrders do
 
     updated_refs =
       Enum.reduce(ref_line_pairs, order.source_refs || [], fn {ref, lines}, acc_refs ->
-        lines_map =
-          Map.new(lines, fn line ->
-            {line["item_uuid"], parse_decimal(line["required_quantity"])}
-          end)
+        lines_map = LineOptions.totals_by_item(lines, "required_quantity")
 
         CommittedQuantities.merge_ref(acc_refs, ref["type"], ref["uuid"], lines_map)
       end)

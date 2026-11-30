@@ -1543,7 +1543,8 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLive do
   defp selected_items(lines) do
     Enum.reduce(lines, %{}, fn
       %{"item_uuid" => uuid} = line, acc when is_binary(uuid) ->
-        Map.put(acc, uuid, StockLedger.to_decimal(line["counted_quantity"]))
+        quantity = StockLedger.to_decimal(line["counted_quantity"])
+        Map.update(acc, uuid, quantity, &Decimal.add(&1, quantity))
 
       _, acc ->
         acc

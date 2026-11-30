@@ -34,6 +34,22 @@ defmodule PhoenixKitWarehouse.StockTrackingContractTest do
     assert function_exported?(StockLedger, :default_location_uuid, 0)
   end
 
+  # The shop asks for lines by options only when these exist, so a rename would
+  # silently turn every shop back to summed lines.
+  test "the line-options functions the shop calls exist with the arities it uses" do
+    assert {:module, PhoenixKitWarehouse.LineOptions} =
+             Code.ensure_loaded(PhoenixKitWarehouse.LineOptions)
+
+    assert function_exported?(PhoenixKitWarehouse.LineOptions, :line_key, 1)
+    assert function_exported?(PhoenixKitWarehouse.LineOptions, :text, 1)
+
+    line = %{"item_uuid" => "i", "options" => [%{"key" => "size", "value" => "m"}]}
+    assert PhoenixKitWarehouse.LineOptions.text(line) == "Size: m"
+
+    refute PhoenixKitWarehouse.LineOptions.line_key(line) ==
+             PhoenixKitWarehouse.LineOptions.line_key(%{"item_uuid" => "i"})
+  end
+
   test "enabled?/0 is a strict boolean that follows the warehouse_enabled setting" do
     {:ok, _} = PhoenixKitWarehouse.enable_system()
     assert PhoenixKitWarehouse.enabled?() === true

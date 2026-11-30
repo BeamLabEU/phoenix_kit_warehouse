@@ -23,6 +23,7 @@ defmodule PhoenixKitWarehouse.GoodsReceipts do
   alias PhoenixKitWarehouse.DraftTrash
   alias PhoenixKitWarehouse.GoodsReceipt
   alias PhoenixKitWarehouse.InternalOrders
+  alias PhoenixKitWarehouse.LineOptions
   alias PhoenixKitWarehouse.PostingSupport
   alias PhoenixKitWarehouse.SourceKinds
   alias PhoenixKitWarehouse.StockLedger
@@ -132,7 +133,8 @@ defmodule PhoenixKitWarehouse.GoodsReceipts do
 
   `attrs` takes `:location_uuid` (default warehouse when absent), `:lines`
   (each `%{"item_uuid" => uuid, "received_quantity" => qty}` with optional
-  `"unit_value"`), `:external_ref`, `:note`, `:source_refs` (stored with the
+  `"unit_value"` and `"options"`, see `PhoenixKitWarehouse.LineOptions`),
+  `:external_ref`, `:note`, `:source_refs` (stored with the
   document as given, in the same transaction) and `:created_by_uuid`
   (defaults to `performed_by_uuid`). Atom or string keys.
 
@@ -313,18 +315,18 @@ defmodule PhoenixKitWarehouse.GoodsReceipts do
 
     existing_uuids = MapSet.new(existing_lines, & &1["item_uuid"])
 
-    # Update quantities for items already in existing_lines
-    updated_existing =
-      Enum.map(existing_lines, fn line ->
-        item_uuid = line["item_uuid"]
+    # Update quantities for items already in existing_lines. The added quantity
+    # is per item, so it goes to the first line of the item only.
+    {updated_existing, _added} =
+      Enum.map_reduce(existing_lines, new_by_uuid, fn line, pending ->
+        case Map.pop(pending, line["item_uuid"]) do
+          {nil, pending} ->
+            {line, pending}
 
-        case Map.get(new_by_uuid, item_uuid) do
-          nil ->
-            line
-
-          {_representative, added_qty} ->
+          {{_representative, added_qty}, pending} ->
             existing_ordered = StockLedger.to_decimal(line["ordered_quantity"] || "0")
-            Map.put(line, "ordered_quantity", Decimal.add(existing_ordered, added_qty))
+
+            {Map.put(line, "ordered_quantity", Decimal.add(existing_ordered, added_qty)), pending}
         end
       end)
 
@@ -417,9 +419,10 @@ defmodule PhoenixKitWarehouse.GoodsReceipts do
   Posts a goods receipt in an `Ecto.Multi` transaction. INCREASES warehouse stock.
 
   - Locks the row FOR UPDATE and re-checks status == "draft" (prevents double-posting).
-  - Deduplicates lines by item_uuid.
+  - Deduplicates lines by item and options (`LineOptions.line_key/1`).
   - For each line with received_quantity > 0:
-    - Captures `previous_quantity` = current on-hand for audit.
+    - Captures `previous_quantity` = the on-hand before this line, for audit
+      (a second line of an item starts where the first ended).
     - Calls `StockLedger.receive_quantity/3` (additive stock delta).
   - Lines with received_quantity == 0 contribute no stock change.
   - Merges `previous_quantity` into the persisted lines (audit trail), and
@@ -450,9 +453,9 @@ defmodule PhoenixKitWarehouse.GoodsReceipts do
   end
 
   defp apply_stock_and_post(locked, performed_by_uuid, repo) do
-    lines = Enum.uniq_by(locked.lines, & &1["item_uuid"])
+    lines = Enum.uniq_by(locked.lines, &LineOptions.line_key/1)
 
-    item_uuids = lines |> Enum.map(& &1["item_uuid"]) |> Enum.filter(& &1)
+    item_uuids = lines |> Enum.map(& &1["item_uuid"]) |> Enum.filter(& &1) |> Enum.uniq()
 
     stock_map =
       item_uuids
@@ -478,33 +481,38 @@ defmodule PhoenixKitWarehouse.GoodsReceipts do
     lines
     |> Enum.with_index()
     |> Enum.sort_by(fn {line, _index} -> String.downcase(line["item_uuid"] || "") end)
-    |> Enum.reduce_while({:ok, []}, fn {line, index}, {:ok, acc} ->
+    |> Enum.reduce_while({:ok, [], %{}}, fn {line, index}, {:ok, acc, received} ->
       item_uuid = line["item_uuid"]
       received_qty = StockLedger.to_decimal(line["received_quantity"])
       unit_value = StockLedger.to_decimal_or_nil(line["unit_value"])
+      earlier = Map.get(received, item_uuid, Decimal.new("0"))
 
       prior = Map.get(stock_map, item_uuid)
-      previous_quantity = if prior, do: prior.quantity, else: Decimal.new("0")
-      audited_line = Map.put(line, "previous_quantity", previous_quantity)
+      on_hand = if prior, do: prior.quantity, else: Decimal.new("0")
+      audited_line = Map.put(line, "previous_quantity", Decimal.add(on_hand, earlier))
+      received = Map.put(received, item_uuid, Decimal.add(earlier, received_qty))
 
       case maybe_receive(item_uuid, received_qty, unit_value, location_uuid, repo) do
         :skip ->
-          {:cont, {:ok, [{index, audited_line} | acc]}}
+          {:cont, {:ok, [{index, audited_line} | acc], received}}
 
         # The quantity returned by the atomic add: exact even when another
         # document moved the same stock after `previous_quantity` was read
         # above (the API derives its `{from, to}` from it).
         {:ok, stock} ->
           audited = Map.put(audited_line, "resulting_quantity", stock.quantity)
-          {:cont, {:ok, [{index, audited} | acc]}}
+          {:cont, {:ok, [{index, audited} | acc], received}}
 
         {:error, reason} ->
           {:halt, {:error, reason}}
       end
     end)
     |> case do
-      {:ok, indexed} -> {:ok, indexed |> Enum.sort_by(&elem(&1, 0)) |> Enum.map(&elem(&1, 1))}
-      {:error, reason} -> {:error, reason}
+      {:ok, indexed, _received} ->
+        {:ok, indexed |> Enum.sort_by(&elem(&1, 0)) |> Enum.map(&elem(&1, 1))}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 

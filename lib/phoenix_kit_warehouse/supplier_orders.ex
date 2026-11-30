@@ -44,6 +44,7 @@ defmodule PhoenixKitWarehouse.SupplierOrders do
   alias PhoenixKitWarehouse.InternalOrder
   alias PhoenixKitWarehouse.InternalOrders
   alias PhoenixKitWarehouse.LineExplanation
+  alias PhoenixKitWarehouse.LineOptions
   alias PhoenixKitWarehouse.StockLedger
   alias PhoenixKitWarehouse.SupplierOrder
   alias PhoenixKitWarehouse.SupplierOrderPlan
@@ -935,7 +936,11 @@ defmodule PhoenixKitWarehouse.SupplierOrders do
       io_location_uuid = io.location_uuid || StockLedger.default_location_uuid()
       io_stock_map = Map.get(ctx.stock_map_by_location, io_location_uuid, %{})
 
-      Enum.reduce(io.lines, acc, fn line, inner ->
+      # A supplier order is per item: the lines of an item that differ in
+      # options are ordered together, netted against stock once.
+      io.lines
+      |> LineOptions.merge_by_item("required_quantity")
+      |> Enum.reduce(acc, fn line, inner ->
         import_line(inner, line, io, ctx, io_committed, io_stock_map)
       end)
     end)

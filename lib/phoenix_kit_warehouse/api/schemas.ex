@@ -10,6 +10,7 @@ defmodule PhoenixKitWarehouse.API.Schemas do
 
   @max_lines 500
   @max_refs 50
+  @max_options 20
 
   @doc false
   def max_lines, do: @max_lines
@@ -71,10 +72,37 @@ defmodule PhoenixKitWarehouse.API.Schemas do
     )
   end
 
+  defp option_text(description),
+    do: %{"type" => "string", "minLength" => 1, "maxLength" => 255, "description" => description}
+
+  defp options do
+    %{
+      "type" => "array",
+      "maxItems" => @max_options,
+      "items" => %{
+        "type" => "object",
+        "required" => ["key", "value"],
+        "properties" => %{
+          "key" => option_text("What is chosen, for example \"size\"."),
+          "value" => option_text("The choice, for example \"m\"."),
+          "name" => option_text("Optional. The key as a person reads it."),
+          "label" => option_text("Optional. The value as a person reads it.")
+        },
+        "additionalProperties" => false
+      },
+      "description" =>
+        "Optional. What tells this line from another line of the same product (size, colour). " <>
+          "Each key once. Stored on the line and shown to the warehouse keeper; key and value " <>
+          "identify the choice, name and label are only displayed. Stock is kept per product, " <>
+          "not per combination: all the lines of a product move its one stock."
+    }
+  end
+
   defp line(kind) do
     base = %{
       "ref" => ref(),
-      "quantity" => decimal(quantity_description(kind))
+      "quantity" => decimal(quantity_description(kind)),
+      "options" => options()
     }
 
     properties =
@@ -101,7 +129,9 @@ defmodule PhoenixKitWarehouse.API.Schemas do
   defp quantity_description(:issue), do: "The quantity written off; greater than zero."
 
   defp quantity_description(:inventory),
-    do: "The counted quantity the stock is set to; 0 is allowed."
+    do:
+      "The counted quantity the stock is set to; 0 is allowed. A product on several lines " <>
+        "(different options) is set to the total of them, so count every combination held."
 
   defp lines(kind) do
     %{
@@ -110,8 +140,9 @@ defmodule PhoenixKitWarehouse.API.Schemas do
       "maxItems" => @max_lines,
       "items" => line(kind),
       "description" =>
-        "One line per product, at most #{@max_lines}. A product may appear on one line only (a second " <>
-          "line for it is refused as duplicate_line). The document is atomic: if any line is wrong " <>
+        "One line per product and options, at most #{@max_lines}. A product may appear on several " <>
+          "lines only with different options (a second line with the same options, or without " <>
+          "any, is refused as duplicate_line). The document is atomic: if any line is wrong " <>
           "nothing is posted and every problem is reported."
     }
   end
@@ -334,7 +365,8 @@ defmodule PhoenixKitWarehouse.API.Schemas do
               "action" => %{"type" => "string", "enum" => ["updated", "unchanged", "skipped"]},
               "id" => %{"type" => "string"},
               "from" => %{"type" => "string"},
-              "to" => %{"type" => "string"}
+              "to" => %{"type" => "string"},
+              "options" => %{"type" => "array", "items" => %{"type" => "object"}}
             }
           }
         },

@@ -35,6 +35,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
   alias PhoenixKitWarehouse.StockLedger
   alias PhoenixKitWarehouse.StorageFolders
   alias PhoenixKitWarehouse.Web.Components.{CommentsPanel, TrashAction, WarehouseBrowser}
+  alias PhoenixKitWarehouse.Web.Components.LineOptionsText
   alias PhoenixKitWarehouse.Web.{TrashActions, TrashMessages}
 
   alias PhoenixKit.Utils.Routes
@@ -1262,6 +1263,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
             <tr class="hover">
               <td>
                 <div class="font-medium">{line["name"] || "—"}</div>
+                <LineOptionsText.line_options line={line} />
                 <div :if={line["sku"]} class="text-xs text-base-content/50 font-mono">
                   {line["sku"]}
                 </div>

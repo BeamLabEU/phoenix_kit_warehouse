@@ -25,6 +25,7 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
 
   alias PhoenixKit.Utils.Number
   alias PhoenixKitWarehouse.StockLedger
+  alias PhoenixKitWarehouse.Web.Components.LineOptionsText
 
   import PhoenixKitBilling.Web.Components.CurrencyDisplay, only: [currency_compact: 1]
   import PhoenixKitWeb.Components.Core.DecimalInput, only: [decimal_input: 1]
@@ -229,7 +230,9 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
             <% catalogue_name = resolve_name(@names, catalogue_uuid, nil) %>
             <% catalogue_stock_total =
               Enum.reduce(catalogue_groups, Decimal.new(0), fn {_cat_uuid, cat_lines}, acc ->
-                Enum.reduce(cat_lines, acc, fn {_i, line}, inner ->
+                cat_lines
+                |> Enum.uniq_by(fn {_i, line} -> line["item_uuid"] end)
+                |> Enum.reduce(acc, fn {_i, line}, inner ->
                   case Map.get(@stock_map, line["item_uuid"]) do
                     %{quantity: q} -> add_decimal(inner, q)
                     _ -> inner
@@ -309,6 +312,7 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
                             <tr class="hover">
                               <td>
                                 <div class="font-medium">{item_name}</div>
+                                <LineOptionsText.line_options line={line} />
                                 <div class="text-xs text-base-content/40 font-mono">
                                   {line["sku"]}
                                 </div>

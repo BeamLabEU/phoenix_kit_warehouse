@@ -179,6 +179,37 @@ of `update_draft/3`, `post_supplier_order/3`, `add_source_ref/4`,
 generation appended to meanwhile answers `{:error, :stale}`, and the form
 shows the current version instead of overwriting the appended lines.
 
+### Lines and options
+
+A document line may carry `"options"`, what tells one line of an item from
+another (a size, a colour):
+
+```elixir
+%{
+  "item_uuid" => item_uuid,
+  "issued_quantity" => "2",
+  "options" => [%{"key" => "size", "value" => "m", "name" => "Size", "label" => "M"}]
+}
+```
+
+`key` and `value` are required and identify the choice; `name` and `label` are
+what the keeper reads. See `PhoenixKitWarehouse.LineOptions`.
+
+- Two lines of one item are different lines when their key/value pairs differ;
+  the same item with the same options twice is a duplicate.
+- **Stock is kept per item and location, not per combination.** Every posting
+  adds up the lines of an item. A stocktake therefore sets the item to the total
+  of its lines, so count every combination held.
+- Goods issue, goods receipt, transfer, stocktake and internal order pages show
+  the options under the item, and imports between internal orders and goods
+  issues keep one line per combination. Supplier orders are per item: importing
+  or generating from an internal order adds the lines of an item together.
+- What an internal order has had issued is recorded per item, not per
+  combination: an import of what is left counts the earlier lines of an item as
+  issued first.
+
+No migration: lines are jsonb, and a line without options behaves as before.
+
 ### Programmatic posting
 
 For callers that are not a person at a form (a shop, a POS, an integration),
@@ -189,9 +220,9 @@ no document number. A failure after the insert (a database error while
 posting) rolls the draft back too, but the number sequence has advanced.
 
 - Each takes the document attributes and the posting user's UUID.
-- Duplicate item lines are refused (`{:error, {:duplicate_lines, uuids}}`)
-  rather than merged or dropped. A goods issue reports **every** short line at
-  once (`{:error, {:insufficient_stock, [%{item_uuid, requested, available}]}}`).
+- Duplicate lines (the same item with the same options) are refused
+  (`{:error, {:duplicate_lines, uuids}}`) rather than merged or dropped. A goods
+  issue reports **every** short item at (`{:error, {:insufficient_stock, [%{item_uuid, requested, available}]}}`).
 - All three accept an `external_ref`, the document's number in the outside
   system. It is unique per document type among posted, non-deleted documents,
   and a repeat returns `{:ok, :already_posted, existing_document}` without
@@ -239,7 +270,8 @@ How they behave, in short:
   error.
 - Each write tool creates and posts **one document in one transaction**. If any line
   is wrong nothing is posted and every problem is reported at once; a product on two
-  lines is refused (`duplicate_line`); `issue_stock` reports every short line
+  lines with the same options is refused (`duplicate_line`); `issue_stock` reports
+  every short product
   (`insufficient_stock`) and posts nothing. The answer is `422 insufficient_stock` with
   `posted: false` and `context.lines[{id, ref, sku, requested, available}]`: `id` is the
   product, `ref` the one you sent, `requested` and `available` decimal strings in the
@@ -256,6 +288,11 @@ How they behave, in short:
   the same refusal a real call gives) and writes nothing. A stocktake is worth
   previewing: the `from` of each line is the current stock. A preview that answers
   `unchanged` has nothing to confirm: the confirmed call would post no document either.
+- A line may carry `options` (`[{key, value, name?, label?}]`, see "Lines and
+  options"), stored on the document and answered on its result. One product may then
+  take several lines: their `from`/`to` run one after the other, a shortage is judged
+  on their total, and `set_stock` sets the product to their total (each of its lines
+  answers the product's stock before and after).
 - Every posted line answers the stock before (`from`) and after (`to`). A confirmation
   code is bound to what the preview showed, including the current stock of every
   line: any other document that moves one of those products before the code is used
@@ -277,7 +314,7 @@ How they behave, in short:
   `source: {"kind": "external", "ref": ...}` is the same reference (do not send both).
   The retry is answered from the posted document before the lines are checked (a
   product trashed or a default warehouse changed since does not matter). What a retry
-  is compared on: the lines (the product and the quantity of each, and for a receipt
+  is compared on: the lines (the product, options and quantity of each, and for a receipt
   the `unit_value` of each), an explicit `location_id`, an explicit `catalogue_id`, an
   explicit `reason`, and the shop order of the `source`. A `location_id` or
   `catalogue_id` left out is not compared (the default warehouse may have moved), and

@@ -12,6 +12,7 @@ defmodule PhoenixKitWarehouse.PostingSupport do
   import Ecto.Query
 
   alias PhoenixKit.Utils.Number
+  alias PhoenixKitWarehouse.LineOptions
   alias PhoenixKitWarehouse.StockLedger
 
   @attr_keys ~w(location_uuid lines note reason external_ref track_value created_by_uuid source_refs)a
@@ -130,15 +131,18 @@ defmodule PhoenixKitWarehouse.PostingSupport do
   database. `quantity_key` is the line field holding the quantity
   (`"issued_quantity"`, `"received_quantity"`, `"counted_quantity"`).
 
-  Returns `{:ok, lines}` with every `item_uuid` canonicalised, or
+  Returns `{:ok, lines}` with every `item_uuid` canonicalised and every
+  `"options"` normalised (`PhoenixKitWarehouse.LineOptions`), or
   `{:error, :no_lines | :invalid_lines | {:duplicate_lines, item_uuids} |
-  {:invalid_quantity, item_uuids}}`.
+  {:invalid_quantity, item_uuids}}`. A duplicate is a second line of the same
+  item with the same options.
   """
   @spec validate_lines([map()], String.t()) :: {:ok, [map()]} | {:error, term()}
   def validate_lines([], _quantity_key), do: {:error, :no_lines}
 
   def validate_lines(lines, quantity_key) when is_list(lines) do
     with {:ok, lines} <- canonical_item_uuids(lines),
+         {:ok, lines} <- normalized_options(lines),
          :ok <- no_duplicates(lines) do
       valid_quantities(lines, quantity_key)
     end
@@ -162,12 +166,25 @@ defmodule PhoenixKitWarehouse.PostingSupport do
     end
   end
 
+  defp normalized_options(lines) do
+    Enum.reduce_while(lines, {:ok, []}, fn line, {:ok, acc} ->
+      case LineOptions.normalize(line["options"]) do
+        {:ok, options} -> {:cont, {:ok, [LineOptions.put(line, options) | acc]}}
+        :error -> {:halt, {:error, :invalid_lines}}
+      end
+    end)
+    |> case do
+      {:ok, reversed} -> {:ok, Enum.reverse(reversed)}
+      error -> error
+    end
+  end
+
   defp no_duplicates(lines) do
     duplicated =
       lines
-      |> Enum.frequencies_by(& &1["item_uuid"])
-      |> Enum.filter(fn {_item_uuid, count} -> count > 1 end)
-      |> Enum.map(&elem(&1, 0))
+      |> Enum.frequencies_by(&LineOptions.line_key/1)
+      |> Enum.filter(fn {_line_key, count} -> count > 1 end)
+      |> Enum.map(fn {{item_uuid, _options}, _count} -> item_uuid end)
 
     case duplicated do
       [] -> :ok
@@ -187,7 +204,7 @@ defmodule PhoenixKitWarehouse.PostingSupport do
 
     case invalid do
       [] -> {:ok, lines}
-      item_uuids -> {:error, {:invalid_quantity, item_uuids}}
+      item_uuids -> {:error, {:invalid_quantity, Enum.uniq(item_uuids)}}
     end
   end
 

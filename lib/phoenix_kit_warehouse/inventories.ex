@@ -12,6 +12,7 @@ defmodule PhoenixKitWarehouse.Inventories do
   alias PhoenixKitWarehouse.ActivityLog
   alias PhoenixKitWarehouse.DraftTrash
   alias PhoenixKitWarehouse.InventoryDocument
+  alias PhoenixKitWarehouse.LineOptions
   alias PhoenixKitWarehouse.PostingSupport
   alias PhoenixKitWarehouse.Stock
   alias PhoenixKitWarehouse.StockLedger
@@ -411,7 +412,8 @@ defmodule PhoenixKitWarehouse.Inventories do
 
   `attrs` takes `:location_uuid` (default warehouse when absent), `:lines`
   (each `%{"item_uuid" => uuid, "counted_quantity" => qty}` with optional
-  `"unit_value"`), `:track_value`, `:external_ref`, `:note` and
+  `"unit_value"` and `"options"`, see `PhoenixKitWarehouse.LineOptions`; an
+  item on several lines is set to their total), `:track_value`, `:external_ref`, `:note` and
   `:created_by_uuid` (defaults to `performed_by_uuid`). Atom or string keys.
   Only the listed items are counted; every other stock row is left alone.
 
@@ -461,25 +463,46 @@ defmodule PhoenixKitWarehouse.Inventories do
       location_uuid = Ecto.Changeset.get_field(changeset, :location_uuid)
       track_value? = Ecto.Changeset.get_field(changeset, :track_value)
       prior_stock = locked_prior_stock(lines, location_uuid, repo)
+      counts = counts_by_item(lines)
 
-      if Enum.all?(lines, &unchanged_line?(&1, prior_stock, track_value?)),
+      if Enum.all?(counts, &unchanged_item?(&1, prior_stock, track_value?)),
         do: {:error, :unchanged},
         else: {:ok, nil}
     end
   end
 
-  # A line changes nothing when it counts the quantity already held and, on a
-  # valued document, does not state another unit value (a line without one
-  # leaves the stored value alone, see `upsert_counts/3`).
-  defp unchanged_line?(line, prior_stock, track_value?) do
+  # An item changes nothing when its lines count the quantity already held and,
+  # on a valued document, do not state another unit value (without one the
+  # stored value is left alone, see `upsert_counts/3`).
+  defp unchanged_item?(count, prior_stock, track_value?) do
     prior =
-      Map.get(prior_stock, line["item_uuid"], %{quantity: Decimal.new("0"), unit_value: nil})
+      Map.get(prior_stock, count.item_uuid, %{quantity: Decimal.new("0"), unit_value: nil})
 
-    counted = StockLedger.to_decimal(line["counted_quantity"])
-    stated = if track_value?, do: StockLedger.to_decimal_or_nil(line["unit_value"])
+    stated = if track_value?, do: count.unit_value
 
-    Decimal.eq?(counted, prior.quantity) and
+    Decimal.eq?(count.quantity, prior.quantity) and
       (is_nil(stated) or (not is_nil(prior.unit_value) and Decimal.eq?(stated, prior.unit_value)))
+  end
+
+  # What a stocktake sets: one row per item, in the order of its first line.
+  # The counted quantity is the total of the item's lines (they differ only in
+  # their options); the unit value is the last one stated.
+  defp counts_by_item(lines) do
+    by_item = Enum.group_by(lines, & &1["item_uuid"])
+    totals = LineOptions.totals_by_item(lines, "counted_quantity")
+
+    lines
+    |> Enum.map(& &1["item_uuid"])
+    |> Enum.uniq()
+    |> Enum.map(fn item_uuid ->
+      unit_value =
+        by_item[item_uuid]
+        |> Enum.map(&StockLedger.to_decimal_or_nil(&1["unit_value"]))
+        |> Enum.reject(&is_nil/1)
+        |> List.last()
+
+      %{item_uuid: item_uuid, quantity: totals[item_uuid], unit_value: unit_value}
+    end)
   end
 
   @doc """
@@ -537,11 +560,11 @@ defmodule PhoenixKitWarehouse.Inventories do
   # lock taken in that same transaction, then the counts are written and the
   # document is stamped.
   defp apply_counts_and_post(%InventoryDocument{} = doc, performed_by_uuid, repo) do
-    # Dedupe by item_uuid first: two lines with the same item would upsert the
-    # same stock row twice and record a wrong prior quantity for the second.
-    # Keep the first occurrence (the UI already prevents duplicates; this guards
-    # any non-UI path; create_and_post/2 refuses duplicates outright).
-    lines = Enum.uniq_by(doc.lines, & &1["item_uuid"])
+    # Dedupe by item and options first: the same line twice would be counted
+    # twice. Keep the first occurrence (the UI already prevents duplicates; this
+    # guards any non-UI path; create_and_post/2 refuses duplicates outright).
+    # Lines of one item that differ in options are summed by `upsert_counts/3`.
+    lines = Enum.uniq_by(doc.lines, &LineOptions.line_key/1)
     prior_stock = locked_prior_stock(lines, doc.location_uuid, repo)
     audited_lines = Enum.map(lines, &audit_line(&1, prior_stock))
 
@@ -567,7 +590,10 @@ defmodule PhoenixKitWarehouse.Inventories do
     # changeset error (and rolls the transaction back) instead of the claim
     # insert raising on it.
     item_uuids =
-      for line <- lines, {:ok, item_uuid} <- [Ecto.UUID.cast(line["item_uuid"])], do: item_uuid
+      for line <- lines,
+          {:ok, item_uuid} <- [Ecto.UUID.cast(line["item_uuid"])],
+          uniq: true,
+          do: item_uuid
 
     claim_missing_rows(item_uuids, location_uuid, repo)
 
@@ -617,14 +643,15 @@ defmodule PhoenixKitWarehouse.Inventories do
   end
 
   defp upsert_counts(audited_lines, doc, repo) do
-    Enum.reduce_while(audited_lines, :ok, fn line, :ok ->
-      unit_value_opt =
-        if doc.track_value, do: StockLedger.to_decimal_or_nil(line["unit_value"]), else: nil
+    audited_lines
+    |> counts_by_item()
+    |> Enum.reduce_while(:ok, fn count, :ok ->
+      unit_value_opt = if doc.track_value, do: count.unit_value
 
       result =
         StockLedger.upsert_quantity(
-          line["item_uuid"],
-          StockLedger.to_decimal(line["counted_quantity"]),
+          count.item_uuid,
+          count.quantity,
           unit_value: unit_value_opt,
           location_uuid: doc.location_uuid,
           repo: repo

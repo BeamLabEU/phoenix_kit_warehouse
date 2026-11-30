@@ -14,6 +14,7 @@ defmodule PhoenixKitWarehouse.Web.Components.LineExplanations do
   use Gettext, backend: PhoenixKitWarehouse.Gettext
 
   alias PhoenixKitWarehouse.LineExplanation
+  alias PhoenixKitWarehouse.LineOptions
 
   attr(:id, :string, required: true)
   attr(:lines, :list, required: true)
@@ -46,7 +47,12 @@ defmodule PhoenixKitWarehouse.Web.Components.LineExplanations do
 
   defp entries(lines, names) do
     for line <- lines, text = LineExplanation.get(line) do
-      {Map.get(names, line["item_uuid"]) || line["name"] || "—", text}
+      name = Map.get(names, line["item_uuid"]) || line["name"] || "—"
+
+      case LineOptions.text(line) do
+        nil -> {name, text}
+        options -> {"#{name} (#{options})", text}
+      end
     end
   end
 end

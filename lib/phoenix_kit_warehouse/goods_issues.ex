@@ -18,6 +18,7 @@ defmodule PhoenixKitWarehouse.GoodsIssues do
   alias PhoenixKitWarehouse.DraftTrash
   alias PhoenixKitWarehouse.GoodsIssue
   alias PhoenixKitWarehouse.InternalOrder
+  alias PhoenixKitWarehouse.LineOptions
   alias PhoenixKitWarehouse.PostingSupport
   alias PhoenixKitWarehouse.SourceKinds
   alias PhoenixKitWarehouse.Stock
@@ -103,7 +104,8 @@ defmodule PhoenixKitWarehouse.GoodsIssues do
   Imports lines from one or more posted internal orders into an existing draft
   goods issue.
 
-  Lines are merged by `item_uuid` (quantities summed). The primary internal
+  Lines are merged by item and options (`LineOptions.line_key/1`, quantities
+  summed). The primary internal
   order is taken as the first UUID in `io_uuids`; its own UUID is set on the
   goods issue when it currently has no `internal_order_uuid` set. Source
   references (`source_refs`) are enriched with the traceability chain — each
@@ -134,12 +136,12 @@ defmodule PhoenixKitWarehouse.GoodsIssues do
           "issued_quantity"
         )
 
-      remaining_by_io =
+      outstanding_by_io =
         Map.new(orders, fn io ->
-          {io.uuid, remaining_lines_for_io(io, Map.get(committed, io.uuid, %{}))}
+          {io.uuid, outstanding_lines_for_io(io, Map.get(committed, io.uuid, %{}))}
         end)
 
-      merged_lines = merge_lines_from_orders(issue.lines, orders, remaining_by_io)
+      merged_lines = merge_lines_from_orders(issue.lines, orders, outstanding_by_io)
 
       primary = hd(orders)
 
@@ -164,7 +166,7 @@ defmodule PhoenixKitWarehouse.GoodsIssues do
               acc_refs,
               "internal_order",
               io.uuid,
-              Map.get(remaining_by_io, io.uuid, %{})
+              remaining_by_item(Map.get(outstanding_by_io, io.uuid, []))
             )
           end
         end)
@@ -209,47 +211,34 @@ defmodule PhoenixKitWarehouse.GoodsIssues do
     |> Enum.uniq_by(&{&1["type"], &1["uuid"]})
   end
 
-  # %{item_uuid => Decimal} of what's still outstanding for this IO after
-  # netting out quantity already committed to other (or this) goods issue(s).
-  defp remaining_lines_for_io(io, committed_for_io) do
+  # `[{line, Decimal}]`: what each line of this IO still lacks after netting
+  # out the quantity already committed to other (or this) goods issue(s).
+  defp outstanding_lines_for_io(io, committed_for_io) do
     io.lines
-    |> Enum.uniq_by(& &1["item_uuid"])
-    |> Map.new(fn line ->
-      item_uuid = line["item_uuid"]
-      required = StockLedger.to_decimal(line["required_quantity"])
-      already = Map.get(committed_for_io, item_uuid, Decimal.new("0"))
-      remaining = Decimal.max(Decimal.new("0"), Decimal.sub(required, already))
-      {item_uuid, remaining}
+    |> Enum.uniq_by(&LineOptions.line_key/1)
+    |> LineOptions.outstanding("required_quantity", committed_for_io)
+  end
+
+  # The `"lines"` of a source ref are per item.
+  defp remaining_by_item(outstanding) do
+    Enum.reduce(outstanding, %{}, fn {line, remaining}, acc ->
+      Map.update(acc, line["item_uuid"], remaining, &Decimal.add(&1, remaining))
     end)
   end
 
-  defp merge_lines_from_orders(existing_lines, orders, remaining_by_io) do
+  defp merge_lines_from_orders(existing_lines, orders, outstanding_by_io) do
     new_lines =
       orders
       |> Enum.flat_map(fn order ->
-        remaining = Map.get(remaining_by_io, order.uuid, %{})
-
-        order.lines
-        |> Enum.uniq_by(& &1["item_uuid"])
-        |> Enum.map(fn line ->
-          item_uuid = line["item_uuid"]
-
-          %{
-            "item_uuid" => item_uuid,
-            "name" => line["name"],
-            "sku" => line["sku"],
-            "unit" => line["unit"],
-            "catalogue_uuid" => line["catalogue_uuid"],
-            "issued_quantity" => Map.get(remaining, item_uuid, Decimal.new("0")),
-            "unit_value" => nil
-          }
-        end)
-        |> Enum.reject(&Decimal.equal?(&1["issued_quantity"], Decimal.new("0")))
+        outstanding_by_io
+        |> Map.get(order.uuid, [])
+        |> Enum.reject(fn {_line, remaining} -> Decimal.equal?(remaining, Decimal.new("0")) end)
+        |> Enum.map(fn {line, remaining} -> issue_line(line, remaining) end)
       end)
 
     Enum.reduce(new_lines, existing_lines, fn new_line, acc ->
-      item_uuid = new_line["item_uuid"]
-      existing_idx = Enum.find_index(acc, &(&1["item_uuid"] == item_uuid))
+      line_key = LineOptions.line_key(new_line)
+      existing_idx = Enum.find_index(acc, &(LineOptions.line_key(&1) == line_key))
 
       if existing_idx do
         List.update_at(acc, existing_idx, fn existing ->
@@ -261,6 +250,22 @@ defmodule PhoenixKitWarehouse.GoodsIssues do
         acc ++ [new_line]
       end
     end)
+  end
+
+  # The goods-issue line of an internal order line.
+  defp issue_line(line, issued_quantity) do
+    LineOptions.carry(
+      %{
+        "item_uuid" => line["item_uuid"],
+        "name" => line["name"],
+        "sku" => line["sku"],
+        "unit" => line["unit"],
+        "catalogue_uuid" => line["catalogue_uuid"],
+        "issued_quantity" => issued_quantity,
+        "unit_value" => nil
+      },
+      line
+    )
   end
 
   @doc """
@@ -277,18 +282,8 @@ defmodule PhoenixKitWarehouse.GoodsIssues do
   def create_from_internal_order(internal_order, actor_uuid) do
     lines =
       internal_order.lines
-      |> Enum.uniq_by(& &1["item_uuid"])
-      |> Enum.map(fn line ->
-        %{
-          "item_uuid" => line["item_uuid"],
-          "name" => line["name"],
-          "sku" => line["sku"],
-          "unit" => line["unit"],
-          "catalogue_uuid" => line["catalogue_uuid"],
-          "issued_quantity" => line["required_quantity"] || Decimal.new("0"),
-          "unit_value" => nil
-        }
-      end)
+      |> Enum.uniq_by(&LineOptions.line_key/1)
+      |> Enum.map(&issue_line(&1, &1["required_quantity"] || Decimal.new("0")))
 
     source_refs =
       ([%{"type" => "internal_order", "uuid" => internal_order.uuid}] ++
@@ -314,7 +309,8 @@ defmodule PhoenixKitWarehouse.GoodsIssues do
 
   `attrs` takes `:location_uuid` (default warehouse when absent), `:lines`
   (each `%{"item_uuid" => uuid, "issued_quantity" => qty}`, plus the optional
-  descriptive keys the form uses), `:reason` (default `"production"`),
+  descriptive keys the form uses and `"options"`, see
+  `PhoenixKitWarehouse.LineOptions`), `:reason` (default `"production"`),
   `:external_ref`, `:note` and `:created_by_uuid` (defaults to
   `performed_by_uuid`). Atom or string keys. Source references are either
   given as `:source_refs` (`[%{"type" => kind, "uuid" => id}]`, stored with the
@@ -331,10 +327,12 @@ defmodule PhoenixKitWarehouse.GoodsIssues do
     issue already carries the same `external_ref` — nothing is written, and
     the lines are not compared with the existing document's;
   - `{:error, {:insufficient_stock, [%{item_uuid:, requested:, available:}]}}`
-    listing EVERY short line, in line order, after locking the stock rows (the
-    plain post path halts at the first short line);
-  - `{:error, {:duplicate_lines, item_uuids}}` when an item appears on more
-    than one line (the plain post path silently keeps the first);
+    listing EVERY short item, once each with the total of its lines, in line
+    order, after locking the stock rows (the plain post path halts at the
+    first line it cannot cover);
+  - `{:error, {:duplicate_lines, item_uuids}}` when an item appears with the
+    same options on more than one line (the plain post path silently keeps the
+    first);
   - `{:error, {:invalid_quantity, item_uuids}}` for a negative, missing, blank
     or unparseable quantity;
   - `{:error, :no_lines | :invalid_lines}`;
@@ -361,7 +359,8 @@ defmodule PhoenixKitWarehouse.GoodsIssues do
   end
 
   # Locks the stock rows of every line (in a stable order, so two concurrent
-  # callers cannot deadlock) and reports ALL lines that cannot be covered.
+  # callers cannot deadlock) and reports ALL items whose lines together cannot
+  # be covered.
   defp check_stock(lines, location_uuid, repo) do
     item_uuids = Enum.map(lines, & &1["item_uuid"])
 
@@ -375,13 +374,15 @@ defmodule PhoenixKitWarehouse.GoodsIssues do
       |> repo.all()
       |> Map.new()
 
+    totals = LineOptions.totals_by_item(lines, "issued_quantity")
+
     short =
-      Enum.flat_map(lines, fn line ->
-        requested = StockLedger.to_decimal(line["issued_quantity"])
-        on_hand = Map.get(available, line["item_uuid"], Decimal.new("0"))
+      Enum.flat_map(Enum.uniq(item_uuids), fn item_uuid ->
+        requested = totals[item_uuid]
+        on_hand = Map.get(available, item_uuid, Decimal.new("0"))
 
         if Decimal.gt?(requested, 0) and Decimal.lt?(on_hand, requested) do
-          [%{item_uuid: line["item_uuid"], requested: requested, available: on_hand}]
+          [%{item_uuid: item_uuid, requested: requested, available: on_hand}]
         else
           []
         end
@@ -470,9 +471,10 @@ defmodule PhoenixKitWarehouse.GoodsIssues do
   Posts a goods issue in an `Ecto.Multi` transaction. DECREASES warehouse stock.
 
   - Locks the row FOR UPDATE and re-checks status == "draft" (prevents double-posting).
-  - Deduplicates lines by item_uuid.
+  - Deduplicates lines by item and options (`LineOptions.line_key/1`).
   - For each line with issued_quantity > 0:
-    - Captures `previous_quantity` = current on-hand for audit.
+    - Captures `previous_quantity` = the on-hand before this line, for audit
+      (a second line of an item starts where the first ended).
     - Calls `StockLedger.issue_quantity/3` (conditional decrement — WHERE quantity >= qty).
     - If ANY line returns `{:error, {:insufficient_stock, _}}`, the WHOLE Multi
       rolls back: stock is unchanged and the document stays draft.
@@ -505,9 +507,9 @@ defmodule PhoenixKitWarehouse.GoodsIssues do
   end
 
   defp apply_stock_and_post(locked, performed_by_uuid, repo) do
-    lines = Enum.uniq_by(locked.lines, & &1["item_uuid"])
+    lines = Enum.uniq_by(locked.lines, &LineOptions.line_key/1)
 
-    item_uuids = lines |> Enum.map(& &1["item_uuid"]) |> Enum.filter(& &1)
+    item_uuids = lines |> Enum.map(& &1["item_uuid"]) |> Enum.filter(& &1) |> Enum.uniq()
 
     stock_map =
       item_uuids
@@ -534,23 +536,28 @@ defmodule PhoenixKitWarehouse.GoodsIssues do
     lines
     |> Enum.with_index()
     |> Enum.sort_by(fn {line, _index} -> String.downcase(line["item_uuid"] || "") end)
-    |> Enum.reduce_while({:ok, []}, fn {line, index}, {:ok, acc} ->
+    |> Enum.reduce_while({:ok, [], %{}}, fn {line, index}, {:ok, acc, issued} ->
       item_uuid = line["item_uuid"]
       issued_qty = StockLedger.to_decimal(line["issued_quantity"])
+      earlier = Map.get(issued, item_uuid, Decimal.new("0"))
 
       prior = Map.get(stock_map, item_uuid)
-      previous_quantity = if prior, do: prior.quantity, else: Decimal.new("0")
-      audited_line = Map.put(line, "previous_quantity", previous_quantity)
+      on_hand = if prior, do: prior.quantity, else: Decimal.new("0")
+      audited_line = Map.put(line, "previous_quantity", Decimal.sub(on_hand, earlier))
+      issued = Map.put(issued, item_uuid, Decimal.add(earlier, issued_qty))
 
       case maybe_issue(item_uuid, issued_qty, location_uuid, repo) do
-        :skip -> {:cont, {:ok, [{index, audited_line} | acc]}}
-        {:ok, _new_qty} -> {:cont, {:ok, [{index, audited_line} | acc]}}
+        :skip -> {:cont, {:ok, [{index, audited_line} | acc], issued}}
+        {:ok, _new_qty} -> {:cont, {:ok, [{index, audited_line} | acc], issued}}
         {:error, reason} -> {:halt, {:error, reason}}
       end
     end)
     |> case do
-      {:ok, indexed} -> {:ok, indexed |> Enum.sort_by(&elem(&1, 0)) |> Enum.map(&elem(&1, 1))}
-      {:error, reason} -> {:error, reason}
+      {:ok, indexed, _issued} ->
+        {:ok, indexed |> Enum.sort_by(&elem(&1, 0)) |> Enum.map(&elem(&1, 1))}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
@@ -627,9 +634,8 @@ defmodule PhoenixKitWarehouse.GoodsIssues do
 
   This is a known approximation: a legacy ref without `"lines"` counts every
   line of its goods issue against the internal order, so the warning can be
-  a false one for such documents. Likewise, an item on several lines of the
-  internal order is compared against its first line only (`uniq_by` over the
-  item, as the import's remaining lines do), which can warn falsely too.
+  a false one for such documents. An item on several lines of the internal
+  order (different options) is compared by the total of those lines.
   """
   @spec overcommitted_internal_orders(GoodsIssue.t()) :: [InternalOrder.t()]
   def overcommitted_internal_orders(%GoodsIssue{source_refs: refs}) do
@@ -660,10 +666,10 @@ defmodule PhoenixKitWarehouse.GoodsIssues do
 
   defp overcommitted?(%InternalOrder{lines: lines}, committed) do
     lines
-    |> Enum.uniq_by(& &1["item_uuid"])
-    |> Enum.any?(fn line ->
-      held = Map.get(committed, line["item_uuid"], Decimal.new("0"))
-      Decimal.gt?(held, StockLedger.to_decimal(line["required_quantity"]))
+    |> Enum.uniq_by(&LineOptions.line_key/1)
+    |> LineOptions.totals_by_item("required_quantity")
+    |> Enum.any?(fn {item_uuid, required} ->
+      Decimal.gt?(Map.get(committed, item_uuid, Decimal.new("0")), required)
     end)
   end
 

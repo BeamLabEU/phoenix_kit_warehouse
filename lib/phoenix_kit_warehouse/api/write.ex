@@ -27,7 +27,8 @@ defmodule PhoenixKitWarehouse.API.Write do
   that is not the one that was posted is refused as `422 validation_failed`
   with `posted: false`, the posted `document` and `context.errors` naming what
   differs, so that a client cannot take it for a retry that went through:
-  other lines, or for a receipt another unit value on a line
+  other lines (a product with other options is another line), or for a receipt
+  another unit value on a line
   (`external_ref_lines_differ`), or another warehouse, catalogue, reason or
   shop order that the request states (`external_ref_basis_differs`). The
   lines of a retry are read as a first call reads them: one that a first call
@@ -60,6 +61,7 @@ defmodule PhoenixKitWarehouse.API.Write do
   alias PhoenixKitWarehouse.GoodsReceipts
   alias PhoenixKitWarehouse.Inventories
   alias PhoenixKitWarehouse.InventoryDocument
+  alias PhoenixKitWarehouse.LineOptions
   alias PhoenixKitWarehouse.PostingSupport
   alias PhoenixKitWarehouse.StockLedger
 
@@ -318,7 +320,7 @@ defmodule PhoenixKitWarehouse.API.Write do
   # What the Warehouse pages print for a line (name, SKU, unit) and the
   # catalogue it came from. Lines made in the admin carry them, so lines made
   # here must too, or the pages show nameless lines (`line["name"] || "—"`).
-  defp identity(%{item: item, ref: ref}) do
+  defp identity(%{item: item, ref: ref} = line) do
     identity = %{
       "name" => item.name,
       "sku" => item.sku,
@@ -326,10 +328,40 @@ defmodule PhoenixKitWarehouse.API.Write do
       "catalogue_uuid" => item.catalogue_uuid
     }
 
+    identity = LineOptions.put(identity, line.options)
+
     case ref do
       %{"external_id" => id} -> Map.put(identity, "external_id", String.trim(id))
       _other -> identity
     end
+  end
+
+  # The key of a requested line, as `LineOptions.line_key/1` reads a stored one.
+  defp request_key(line),
+    do: {line.item.uuid, LineOptions.identity(%{"options" => Map.get(line, :options)})}
+
+  defp requested_tuple(line), do: {request_key(line), line.quantity, line.unit_value}
+
+  # `%{item_uuid => Decimal}`: what the request's lines ask of each product.
+  defp request_totals(request) do
+    Enum.reduce(request.lines, %{}, fn line, acc ->
+      Map.update(acc, line.item.uuid, line.quantity, &Decimal.add(&1, line.quantity))
+    end)
+  end
+
+  # A result entry of one requested line, with the options it was sent with.
+  defp result(line, action, quantities) do
+    base = %{"ref" => line.ref, "action" => action, "id" => line.item.uuid}
+
+    base = if line.options == [], do: base, else: Map.put(base, "options", line.options)
+    Map.merge(base, quantities)
+  end
+
+  defp from_to(line, from, to) do
+    result(line, if(Decimal.eq?(from, to), do: "unchanged", else: "updated"), %{
+      "from" => Quantity.format(from),
+      "to" => Quantity.format(to)
+    })
   end
 
   defp line_attrs(:receipt, line) do
@@ -362,7 +394,7 @@ defmodule PhoenixKitWarehouse.API.Write do
   # racing the first call) is answered by the posting layer: compare it with
   # the document too.
   defp finish(:skipped, doc, request, _ctx) do
-    requested = {:ok, Enum.map(request.lines, &{&1.item.uuid, &1.quantity, &1.unit_value})}
+    requested = {:ok, Enum.map(request.lines, &requested_tuple/1)}
 
     case comparison(doc, request.kind, requested, request.stated) do
       {[], effects} -> reply(skipped_body(request.kind, doc, request.raw_lines), effects)
@@ -400,15 +432,14 @@ defmodule PhoenixKitWarehouse.API.Write do
     )
   end
 
+  # A stocktake answers each line with the product's stock, which is the total
+  # of the product's lines.
   defp unchanged_results(request) do
+    totals = request_totals(request)
+
     Enum.map(request.lines, fn line ->
-      %{
-        "ref" => line.ref,
-        "action" => "unchanged",
-        "id" => line.item.uuid,
-        "from" => Quantity.format(line.quantity),
-        "to" => Quantity.format(line.quantity)
-      }
+      held = Quantity.format(totals[line.item.uuid])
+      result(line, "unchanged", %{"from" => held, "to" => held})
     end)
   end
 
@@ -436,16 +467,11 @@ defmodule PhoenixKitWarehouse.API.Write do
   defp iso(%DateTime{} = at), do: DateTime.to_iso8601(at)
 
   defp posted_results(request, doc) do
-    Enum.map(request.lines, fn line ->
-      {from, to} = change(request.kind, line, doc)
+    totals = request_totals(request)
 
-      %{
-        "ref" => line.ref,
-        "action" => if(Decimal.eq?(from, to), do: "unchanged", else: "updated"),
-        "id" => line.item.uuid,
-        "from" => Quantity.format(from),
-        "to" => Quantity.format(to)
-      }
+    Enum.map(request.lines, fn line ->
+      {from, to} = change(request.kind, line, doc, totals)
+      from_to(line, from, to)
     end)
   end
 
@@ -454,10 +480,12 @@ defmodule PhoenixKitWarehouse.API.Write do
   # produces.
   @doc false
   @spec line_change(:receipt | :inventory | :issue, map(), map()) :: {Decimal.t(), Decimal.t()}
-  def line_change(kind, line, doc), do: change(kind, line, doc)
+  def line_change(kind, line, doc),
+    do: change(kind, line, doc, %{line.item.uuid => line.quantity})
 
   # `{from, to}` of one line of a posted document, from its audited lines.
-  defp change(:receipt, line, doc) do
+  # `totals` is what the request asks of each product (`request_totals/1`).
+  defp change(:receipt, line, doc, _totals) do
     audited = audited_line(doc, line)
     from = StockLedger.to_decimal(audited["previous_quantity"])
 
@@ -473,21 +501,23 @@ defmodule PhoenixKitWarehouse.API.Write do
 
   # The stock rows were locked by the shortage check (`GoodsIssues.check_stock/3`)
   # before `previous_quantity` was read, so `from` is exact.
-  defp change(:issue, line, doc) do
+  defp change(:issue, line, doc, _totals) do
     audited = audited_line(doc, line)
     from = StockLedger.to_decimal(audited["previous_quantity"])
     {from, Decimal.sub(from, line.quantity)}
   end
 
-  defp change(:inventory, line, doc) do
+  defp change(:inventory, line, doc, totals) do
     # The prior quantity of an inventory line is read under a row lock inside
     # the posting transaction (`Inventories.locked_prior_stock/3`): exact.
     audited = audited_line(doc, line)
-    {StockLedger.to_decimal(audited["previous_quantity"]), line.quantity}
+    {StockLedger.to_decimal(audited["previous_quantity"]), totals[line.item.uuid]}
   end
 
-  defp audited_line(doc, line),
-    do: Enum.find(doc.lines, %{}, &(&1["item_uuid"] == line.item.uuid))
+  defp audited_line(doc, line) do
+    line_key = request_key(line)
+    Enum.find(doc.lines, %{}, &(LineOptions.line_key(&1) == line_key))
+  end
 
   # --- a retry: the reference already names a posted document ------------------
 
@@ -544,11 +574,16 @@ defmodule PhoenixKitWarehouse.API.Write do
     |> Enum.map(fn {line, index} ->
       item_uuid = line["item_uuid"]
 
-      %{
+      result = %{
         "ref" => echo_ref(Enum.at(raw, index), item_uuid),
         "action" => "skipped",
         "id" => item_uuid
       }
+
+      case LineOptions.get(line) do
+        [] -> result
+        options -> Map.put(result, "options", options)
+      end
     end)
   end
 
@@ -560,7 +595,7 @@ defmodule PhoenixKitWarehouse.API.Write do
 
   defp echo_ref(_raw, item_uuid), do: %{"id" => item_uuid}
 
-  # What this request asks for as `[{item_uuid, quantity, unit_value}]` (the
+  # What this request asks for as `[{line_key, quantity, unit_value}]` (the
   # unit value is `nil` unless the kind of document stores one). The lines are
   # read as a first call reads them: a line that could not be posted is
   # `{:invalid, errors}`, the errors of a first call. `{:unverified, lines}` is for
@@ -574,7 +609,7 @@ defmodule PhoenixKitWarehouse.API.Write do
     opts = [minimum: spec.minimum, unit_value: spec.unit_value, catalogue_uuid: catalogue_uuid]
 
     case Lines.prepare(input["lines"], opts) do
-      {:ok, lines} -> {:ok, Enum.map(lines, &{&1.item.uuid, &1.quantity, &1.unit_value})}
+      {:ok, lines} -> {:ok, Enum.map(lines, &requested_tuple/1)}
       {:error, errors} -> unreadable_lines(errors, input["lines"], doc, opts)
     end
   end
@@ -605,7 +640,7 @@ defmodule PhoenixKitWarehouse.API.Write do
       end)
 
     case Lines.prepare_resolved(raw_lines, resolved, opts) do
-      {:ok, lines} -> {:unverified, Enum.map(lines, &{&1.item.uuid, &1.quantity, &1.unit_value})}
+      {:ok, lines} -> {:unverified, Enum.map(lines, &requested_tuple/1)}
       {:error, errors} -> {:invalid, errors}
     end
   end
@@ -639,8 +674,9 @@ defmodule PhoenixKitWarehouse.API.Write do
 
   defp stored_product(_ref, _doc), do: nil
 
+  # A product may be on several lines (different options): it is still one.
   defp unique_stored_product(doc, key, value) do
-    case Enum.filter(doc.lines, &(&1[key] == value)) do
+    case doc.lines |> Enum.filter(&(&1[key] == value)) |> Enum.uniq_by(& &1["item_uuid"]) do
       [line] -> line
       _ambiguous_or_missing -> nil
     end
@@ -673,11 +709,11 @@ defmodule PhoenixKitWarehouse.API.Write do
 
   defp same_lines?(doc, kind, requested) do
     key = quantity_key(kind)
-    stored = Map.new(doc.lines, &{&1["item_uuid"], &1})
+    stored = Map.new(doc.lines, &{LineOptions.line_key(&1), &1})
 
     map_size(stored) == length(requested) and
-      Enum.all?(requested, fn {item_uuid, quantity, unit_value} ->
-        case Map.fetch(stored, item_uuid) do
+      Enum.all?(requested, fn {line_key, quantity, unit_value} ->
+        case Map.fetch(stored, line_key) do
           {:ok, line} ->
             Decimal.eq?(StockLedger.to_decimal(line[key]), quantity) and
               same_unit_value?(kind, line, unit_value)
@@ -870,36 +906,44 @@ defmodule PhoenixKitWarehouse.API.Write do
 
   defp from_of(current, line), do: Map.get(current, line.item.uuid, Decimal.new(0))
 
+  # `{item_uuid, requested, available}` of every product the lines together
+  # take more of than is on hand, in the order of their first lines.
   defp shortages(%{kind: :issue} = request, current) do
-    Enum.flat_map(request.lines, fn line ->
+    totals = request_totals(request)
+
+    request.lines
+    |> Enum.uniq_by(& &1.item.uuid)
+    |> Enum.flat_map(fn line ->
+      requested = totals[line.item.uuid]
       available = from_of(current, line)
 
-      if Decimal.lt?(available, line.quantity),
-        do: [{line.item.uuid, line.quantity, available}],
+      if Decimal.lt?(available, requested),
+        do: [{line.item.uuid, requested, available}],
         else: []
     end)
   end
 
   defp shortages(_request, _current), do: []
 
-  defp preview_results(request, current) do
-    Enum.map(request.lines, fn line ->
-      from = from_of(current, line)
-      to = project(request.kind, from, line.quantity)
+  # The lines run one after the other, as the posting does them.
+  defp preview_results(%{kind: :inventory} = request, current) do
+    totals = request_totals(request)
+    Enum.map(request.lines, &from_to(&1, from_of(current, &1), totals[&1.item.uuid]))
+  end
 
-      %{
-        "ref" => line.ref,
-        "action" => if(Decimal.eq?(from, to), do: "unchanged", else: "updated"),
-        "id" => line.item.uuid,
-        "from" => Quantity.format(from),
-        "to" => Quantity.format(to)
-      }
-    end)
+  defp preview_results(request, current) do
+    {results, _after} =
+      Enum.map_reduce(request.lines, current, fn line, current ->
+        from = from_of(current, line)
+        to = project(request.kind, from, line.quantity)
+        {from_to(line, from, to), Map.put(current, line.item.uuid, to)}
+      end)
+
+    results
   end
 
   defp project(:receipt, from, quantity), do: Decimal.add(from, quantity)
   defp project(:issue, from, quantity), do: Decimal.sub(from, quantity)
-  defp project(:inventory, _from, quantity), do: quantity
 
   defp preview_document(request, spec) do
     base = %{
@@ -929,18 +973,20 @@ defmodule PhoenixKitWarehouse.API.Write do
   end
 
   defp refuse({:insufficient_stock, item_uuid}, request) when is_binary(item_uuid) do
-    requested =
-      case Enum.find(request.lines, &(&1.item.uuid == item_uuid)) do
-        nil -> Decimal.new(0)
-        line -> line.quantity
-      end
+    requested = Map.get(request_totals(request), item_uuid, Decimal.new(0))
 
     available = StockLedger.get_quantity(item_uuid, request.location_uuid)
     insufficient(request, [{item_uuid, requested, available}])
   end
 
   defp refuse({:duplicate_lines, uuids}, request),
-    do: refuse_lines("duplicate_line", "This product is on more than one line.", uuids, request)
+    do:
+      refuse_lines(
+        "duplicate_line",
+        "This product is on more than one line with the same options.",
+        uuids,
+        request
+      )
 
   defp refuse({:invalid_quantity, uuids}, request),
     do: refuse_lines("validation_failed", "quantity is not valid.", uuids, request)

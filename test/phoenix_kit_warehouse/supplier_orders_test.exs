@@ -909,6 +909,38 @@ defmodule PhoenixKitWarehouse.SupplierOrdersTest do
     end
   end
 
+  describe "import_from_internal_orders/3 — lines of one item that differ in options" do
+    test "orders the item once, for what its lines together still lack" do
+      actor = user_uuid()
+      mfr = create_manufacturer!()
+      supplier = create_supplier!()
+      Catalogue.link_manufacturer_supplier(mfr.uuid, supplier.uuid)
+      item = create_item!(%{manufacturer_uuid: mfr.uuid})
+
+      lines =
+        for {value, quantity} <- [{"m", 2}, {"l", 1}] do
+          item
+          |> internal_order_line(quantity)
+          |> Map.put("options", [%{"key" => "size", "value" => value}])
+        end
+
+      io = posted_internal_order_with_lines(lines, actor)
+
+      {:ok, _} =
+        StockLedger.upsert_quantity(item.uuid, Decimal.new(2),
+          location_uuid: default_location_uuid()
+        )
+
+      {order, _} = create_draft!(%{supplier_uuid: supplier.uuid})
+      {:ok, order} = SupplierOrders.import_from_internal_orders(order, [io.uuid], actor)
+
+      assert [line] = order.lines
+      assert Decimal.equal?(StockLedger.to_decimal(line["required_quantity"]), 3)
+      assert Decimal.equal?(StockLedger.to_decimal(line["ordered_quantity"]), 1)
+      refute Map.has_key?(line, "options")
+    end
+  end
+
   # ---------------------------------------------------------------------------
   # import_from_internal_orders/3 — outstanding quantity (duplicate-order prevention)
   # ---------------------------------------------------------------------------
