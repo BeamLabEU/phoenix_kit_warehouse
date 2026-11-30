@@ -900,9 +900,10 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
 
   # Inline-editable — persists immediately via set_min_quantity (no
   # draft/save step). Pattern matches the qty inputs in the document forms
-  # (e.g. internal_order_form_live.ex): a <form> wrapping the input so
-  # phx-submit (Enter) and phx-change (blur, via InvEnterBlur) both fire the
-  # same event, carrying item_uuid as a hidden field.
+  # (e.g. internal_order_form_live.ex): a <form> wrapping the input, with
+  # item_uuid as a hidden field. Enter blurs the field (InvEnterBlur), so the
+  # value goes once, through phx-change; phx-submit names the same event for
+  # a page where the hook is not loaded.
   defp render_cell("min_quantity", entry) do
     assigns = %{entry: entry}
 

@@ -161,6 +161,23 @@ defmodule PhoenixKitWarehouse do
   @impl PhoenixKit.Module
   def css_sources, do: [:phoenix_kit_warehouse]
 
+  # The `InvEnterBlur` hook of the inline fields. Only admin pages mount it, so
+  # the bundle rides in core's admin bundle; `hooks:` must name every hook the
+  # file exports. A core that has no admin bundle ignores `scope:`/`hooks:` and
+  # loads the file with the public module bundles.
+  @impl PhoenixKit.Module
+  def js_sources do
+    [
+      %{
+        app: :phoenix_kit_warehouse,
+        file: "static/assets/phoenix_kit_warehouse.js",
+        global: "PhoenixKitWarehouseHooks",
+        scope: :admin,
+        hooks: ["InvEnterBlur"]
+      }
+    ]
+  end
+
   @impl PhoenixKit.Module
   def media_reorganizer, do: PhoenixKitWarehouse.MediaReorganizer
 
