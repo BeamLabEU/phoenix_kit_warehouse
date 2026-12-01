@@ -18,6 +18,9 @@ defmodule PhoenixKitWarehouse.Web.CSPInlineTagsTest do
   # None today: the package renders no inline tag at all.
   @exempt []
 
+  # The prebuilt JS `js_sources/0` declares, scanned for markup it builds.
+  @bundles ["priv/static/assets/phoenix_kit_warehouse.js"]
+
   @tag_opening ~r/<(script|style)\b[^>]*>/s
 
   @events ~w(click dblclick change input submit reset invalid select focus blur focusin focusout
@@ -85,6 +88,66 @@ defmodule PhoenixKitWarehouse.Web.CSPInlineTagsTest do
     assert html =~ ~S|phx-change="set_responsibility"|
     assert html =~ ~S|phx-submit="[]"|
     refute html =~ "onsubmit"
+  end
+
+  test "the bundle builds no markup with an inline event handler" do
+    offenders =
+      for {path, line, number} <- bundle_lines(),
+          line =~ ~r/\son[a-z]+=\\?["']/ or line =~ ~r/javascript:/i,
+          do: "#{path}:#{number}"
+
+    assert offenders == [], Enum.join(offenders, "\n")
+  end
+
+  # A `<style>` / `<script>` the bundle creates is checked against the page's policy like any
+  # other: it is stamped with the page's nonce (core's `PhoenixKitInternals.adoptStyle`, when
+  # there) before it is inserted, and never written as a string for `innerHTML`. No `eval`
+  # either: `script-src` without 'unsafe-eval' blocks it.
+  test "the bundle creates no unstamped <style>/<script>, and evaluates no strings" do
+    lines = bundle_lines()
+
+    offenders =
+      for {{path, line, number}, index} <- Enum.with_index(lines),
+          next = lines |> Enum.slice(index + 1, 6) |> Enum.map(&elem(&1, 1)),
+          problem = bundle_problem(line, next),
+          do: "#{path}:#{number} #{problem}"
+
+    assert offenders == [], Enum.join(offenders, "\n")
+  end
+
+  test "the scanned bundle is the only JavaScript the module ships" do
+    shipped =
+      @root
+      |> Path.join("{lib,priv}/**/*.{js,ts}")
+      |> Path.wildcard()
+      |> Enum.map(&Path.relative_to(&1, @root))
+
+    assert Enum.sort(shipped) == Enum.sort(@bundles)
+  end
+
+  defp bundle_problem(line, next_lines) do
+    cond do
+      line =~ ~r/createElement\(["'](?:style|script)["']\)/ and
+          not Enum.any?(next_lines, &(&1 =~ "adoptStyle")) ->
+        "creates a <style>/<script> that is not stamped in the next lines"
+
+      line =~ ~r/["'`]<(?:style|script)\b/ ->
+        "builds a <style>/<script> tag as a string"
+
+      line =~ ~r/\beval\(|new Function\(/ ->
+        "evaluates a string"
+
+      true ->
+        nil
+    end
+  end
+
+  # The bundles' lines without their comment lines.
+  defp bundle_lines do
+    for path <- @bundles,
+        {line, number} <- path |> read() |> String.split("\n") |> Enum.with_index(1),
+        not (line =~ ~r{^\s*(//|\*|/\*)}),
+        do: {path, line, number}
   end
 
   defp sources do

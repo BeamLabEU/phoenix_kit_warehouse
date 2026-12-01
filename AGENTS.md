@@ -200,9 +200,18 @@ PHOENIX_KIT_PATH=../phoenix_kit mix test
 The package has to work on a host whose policy allows inline code by nonce only
 (`script-src 'self' 'nonce-…'`; core's `guides/content-security-policy.md`), and
 on the published core, which has no `PhoenixKitWeb.CSP` and no `data-pk-*`
-listeners. The package ships no JavaScript and renders no inline `<script>` or
-`<style>`.
+listeners. The package renders no inline `<script>` or `<style>`. Its only
+JavaScript is the hand-written bundle
+`priv/static/assets/phoenix_kit_warehouse.js`, declared by `js_sources/0`
+(`scope: :admin`).
 
+- **A new hook goes into that bundle** under `window.PhoenixKitWarehouseHooks`,
+  and its name into the entry's `hooks:` list. `InvEnterBlur` (Enter commits an
+  inline field by blurring it) is the one so far; prefix a new name with the
+  module's, since hook names are shared by every bundle in the host. Tests:
+  `test/js/*.cjs` (`node --test`, also run by `mix test`) and
+  `test/phoenix_kit_warehouse/web/js_hooks_test.exs`, which fails on a
+  `phx-hook` that neither the bundle nor core declares.
 - **No inline event handlers** (`onclick=`, `onsubmit=` …): no nonce covers an
   attribute. Use a `phx-` binding or a `Phoenix.LiveView.JS` command. A form that
   saves on `phx-change` and must never be submitted takes
@@ -215,7 +224,9 @@ listeners. The package ships no JavaScript and renders no inline `<script>` or
   `PhoenixKitBilling.Web.CSP`), never a direct call, which does not compile
   against the core floor.
 - `test/phoenix_kit_warehouse/web/csp_inline_tags_test.exs` fails on an inline
-  tag without a nonce and on an inline handler in `lib/`.
+  tag without a nonce and on an inline handler in `lib/`, and on a bundle (list
+  it in `@bundles`) that builds an inline handler, an unstamped
+  `<style>`/`<script>` or evaluates a string.
 - Out of scope: inline `style="…"` attributes (a host keeps
   `style-src-attr 'unsafe-inline'`).
 

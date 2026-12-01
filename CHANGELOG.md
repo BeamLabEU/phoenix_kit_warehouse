@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Fixed
+
+- **The `InvEnterBlur` hook exists** (#49): twenty inline fields named it, nothing defined it, so LiveView logged an unknown hook for each. It ships in the package's first JavaScript bundle, `priv/static/assets/phoenix_kit_warehouse.js`, declared by `js_sources/0`; the core requirement is unchanged. **The host needs** the `:phoenix_kit_js_sources` compiler and the `phoenix_kit_modules.js` script tag in its root layout (`mix phoenix_kit.update` sets up both).
+- **Enter in those fields now commits by leaving the field**, instead of submitting the form: a changed value is sent once, and an untouched field sends nothing. So Enter on an untouched stocktake count, seeded from stock or counted from a photo, no longer marks it as counted by hand, and Enter on an untouched sum no longer recomputes the unit price from the rounded sum on screen. Typing a value still does both.
+
 ### Changed
 
 - **No inline event handler is left** (#48), so the module works under a nonce-based Content-Security-Policy (`script-src 'self' 'nonce-…'`). The responsibility select of a stocktake said `onsubmit="return false"`; it now carries `phx-submit={%Phoenix.LiveView.JS{}}`, an empty command with which LiveView cancels a submit and sends nothing. LiveView alone does it, so it works on every supported core; the core requirement is unchanged. `test/phoenix_kit_warehouse/web/csp_inline_tags_test.exs` fails on a new inline handler, or an inline `<script>`/`<style>` without a nonce, in `lib/`.
