@@ -40,6 +40,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
   alias PhoenixKit.Utils.Routes
   alias PhoenixKitCatalogue.Catalogue
   alias PhoenixKitWarehouse.CostProposals
+  alias PhoenixKitWarehouse.Web.Components.LineOptionsText
 
   # Events that change the receipt, its links or the catalogue prices it
   # proposes. A receipt in the trash answers none of them; the buttons are
@@ -1388,6 +1389,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
             <tr class="hover">
               <td>
                 <div class="font-medium">{line["name"] || "—"}</div>
+                <LineOptionsText.line_options line={line} />
                 <div :if={line["sku"]} class="text-xs text-base-content/50 font-mono">
                   {line["sku"]}
                 </div>

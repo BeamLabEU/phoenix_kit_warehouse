@@ -8,6 +8,7 @@ defmodule PhoenixKitWarehouse.CommittedQuantities do
 
   import Ecto.Query
 
+  alias PhoenixKitWarehouse.LineOptions
   alias PhoenixKitWarehouse.StockLedger
 
   defp repo, do: PhoenixKit.RepoHelper.repo()
@@ -95,9 +96,8 @@ defmodule PhoenixKitWarehouse.CommittedQuantities do
     )
   end
 
-  defp legacy_fallback_lines(doc, field) do
-    Map.new(doc.lines || [], fn line -> {line["item_uuid"], line[field]} end)
-  end
+  defp legacy_fallback_lines(doc, field),
+    do: LineOptions.totals_by_item(doc.lines || [], field)
 
   defp add_committed(acc, source_uuid, lines) do
     Map.update(acc, source_uuid, decimalize(lines), fn existing ->

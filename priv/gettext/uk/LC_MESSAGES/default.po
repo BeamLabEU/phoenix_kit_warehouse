@@ -1053,6 +1053,11 @@ msgstr "Наявно"
 msgid "Only posted internal orders can create goods issues"
 msgstr "Створювати видачі товарів можна лише з проведених внутрішніх замовлень"
 
+#: lib/phoenix_kit_warehouse/web/components/line_options_text.ex:34
+#, elixir-autogen, elixir-format
+msgid "Quantities already taken from the source are recorded per item, not per option. Check the options of these lines against what has already been taken."
+msgstr "Уже взяте з джерела обліковується за товаром, а не за варіантом. Звірте варіанти в цих рядках з тим, що вже взято."
+
 #: lib/phoenix_kit_warehouse/web/trash_messages.ex:38
 #, elixir-autogen, elixir-format
 msgid "Restored from the trash: %{document}."
@@ -1130,6 +1135,11 @@ msgstr "Відновити"
 #, elixir-autogen, elixir-format
 msgid "Restoring..."
 msgstr "Відновлення..."
+
+#: lib/phoenix_kit_warehouse/web/components/warehouse_browser.ex:234
+#, elixir-autogen, elixir-format
+msgid "Some items are on several lines. An item's stock becomes the total of its lines, so count each of them."
+msgstr "Деякі товари записані в кількох рядках. Залишком товару стане сума його рядків, тому порахуйте кожен."
 
 #: lib/phoenix_kit_warehouse/web/internal_order_index_live.ex:480
 #: lib/phoenix_kit_warehouse/web/supplier_order_index_live.ex:480

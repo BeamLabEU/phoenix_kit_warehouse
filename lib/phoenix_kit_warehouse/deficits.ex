@@ -23,6 +23,7 @@ defmodule PhoenixKitWarehouse.Deficits do
   alias PhoenixKitWarehouse.CommittedQuantities
   alias PhoenixKitWarehouse.GoodsIssue
   alias PhoenixKitWarehouse.InternalOrders
+  alias PhoenixKitWarehouse.LineOptions
   alias PhoenixKitWarehouse.MinStockSettings
   alias PhoenixKitWarehouse.StockLedger
 
@@ -42,7 +43,7 @@ defmodule PhoenixKitWarehouse.Deficits do
   `CommittedQuantities.compute/5`, `status: "posted"` — a draft Goods Issue
   hasn't decremented stock yet, so it must not shrink the reservation early;
   doing so would let `available_by_item/0` overstate what's actually free).
-  This is computed **per line, per order**, then summed by `item_uuid`
+  This is computed **per item, per order**, then summed by `item_uuid`
   across every order — deliberately not as a single global
   `Σrequired - Σissued` per item. The per-order clamp to zero matters:
   without it, fully (or over-) issuing one internal order could drive that
@@ -66,9 +67,11 @@ defmodule PhoenixKitWarehouse.Deficits do
     Enum.reduce(orders, %{}, fn io, acc ->
       already_issued_for_io = Map.get(committed, io.uuid, %{})
 
-      Enum.reduce(io.lines, acc, fn line, acc2 ->
-        item_uuid = line["item_uuid"]
-        required = StockLedger.to_decimal(line["required_quantity"])
+      # An item may be on several lines (different options), and what was
+      # issued is recorded per item: total first, then subtract.
+      io.lines
+      |> LineOptions.totals_by_item("required_quantity")
+      |> Enum.reduce(acc, fn {item_uuid, required}, acc2 ->
         already_issued = Map.get(already_issued_for_io, item_uuid, Decimal.new("0"))
         reserved_line = Decimal.max(Decimal.new("0"), Decimal.sub(required, already_issued))
 

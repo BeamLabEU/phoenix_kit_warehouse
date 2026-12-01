@@ -25,6 +25,7 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
 
   alias PhoenixKit.Utils.Number
   alias PhoenixKitWarehouse.StockLedger
+  alias PhoenixKitWarehouse.Web.Components.LineOptionsText
 
   import PhoenixKitBilling.Web.Components.CurrencyDisplay, only: [currency_compact: 1]
   import PhoenixKitWeb.Components.Core.DecimalInput, only: [decimal_input: 1]
@@ -224,12 +225,24 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
         </div>
       <% else %>
         <% grouped = group_lines(@lines) %>
+        <p
+          :if={@editable and item_on_several_lines?(@lines)}
+          id="count-lines-hint"
+          class="alert alert-warning text-sm mb-2"
+        >
+          {dgettext(
+            "default",
+            "Some items are on several lines. An item's stock becomes the total of its lines, so count each of them."
+          )}
+        </p>
         <div class="flex flex-col gap-2">
           <%= for {catalogue_uuid, catalogue_groups} <- grouped do %>
             <% catalogue_name = resolve_name(@names, catalogue_uuid, nil) %>
             <% catalogue_stock_total =
               Enum.reduce(catalogue_groups, Decimal.new(0), fn {_cat_uuid, cat_lines}, acc ->
-                Enum.reduce(cat_lines, acc, fn {_i, line}, inner ->
+                cat_lines
+                |> Enum.uniq_by(fn {_i, line} -> line["item_uuid"] end)
+                |> Enum.reduce(acc, fn {_i, line}, inner ->
                   case Map.get(@stock_map, line["item_uuid"]) do
                     %{quantity: q} -> add_decimal(inner, q)
                     _ -> inner
@@ -309,6 +322,7 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
                             <tr class="hover">
                               <td>
                                 <div class="font-medium">{item_name}</div>
+                                <LineOptionsText.line_options line={line} />
                                 <div class="text-xs text-base-content/40 font-mono">
                                   {line["sku"]}
                                 </div>
@@ -1037,6 +1051,11 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
   # ---------------------------------------------------------------------------
   # Private helpers
   # ---------------------------------------------------------------------------
+
+  defp item_on_several_lines?(lines) do
+    uuids = Enum.map(lines, & &1["item_uuid"])
+    uuids != Enum.uniq(uuids)
+  end
 
   # Groups lines by catalogue_uuid then category_uuid, preserving original
   # index so events reference the right line.

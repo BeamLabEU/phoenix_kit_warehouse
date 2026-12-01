@@ -45,6 +45,7 @@ defmodule PhoenixKitWarehouse.Turnover do
   alias PhoenixKitWarehouse.GoodsIssue
   alias PhoenixKitWarehouse.GoodsReceipt
   alias PhoenixKitWarehouse.InventoryDocument
+  alias PhoenixKitWarehouse.LineOptions
   alias PhoenixKitWarehouse.StockLedger
   alias PhoenixKitWarehouse.Transfer
 
@@ -137,46 +138,39 @@ defmodule PhoenixKitWarehouse.Turnover do
     |> filter_location(location_uuid, :location_uuid)
     |> repo().all()
     |> Enum.reduce({%{}, %{}}, fn doc, acc ->
-      Enum.reduce(doc.lines || [], acc, &add_delta_line/2)
+      (doc.lines || [])
+      |> Enum.group_by(& &1["item_uuid"])
+      |> Enum.reduce(acc, &add_item_delta/2)
     end)
   end
 
-  defp add_delta_line(line, {inflow_acc, outflow_acc} = acc) do
-    case line["item_uuid"] do
-      nil ->
+  # One change per item of a document: its lines count the item together, and
+  # each of them records the quantity the item held before.
+  defp add_item_delta({nil, _lines}, acc), do: acc
+
+  defp add_item_delta({item_uuid, lines}, {inflow_acc, outflow_acc} = acc) do
+    counted = LineOptions.totals_by_item(lines, "counted_quantity")[item_uuid]
+    previous = Enum.find_value(lines, & &1["previous_quantity"])
+    delta = Decimal.sub(counted, StockLedger.to_decimal(previous))
+
+    cond do
+      Decimal.gt?(delta, Decimal.new("0")) ->
+        {Map.update(inflow_acc, item_uuid, delta, &Decimal.add(&1, delta)), outflow_acc}
+
+      Decimal.lt?(delta, Decimal.new("0")) ->
+        abs_delta = Decimal.abs(delta)
+        {inflow_acc, Map.update(outflow_acc, item_uuid, abs_delta, &Decimal.add(&1, abs_delta))}
+
+      true ->
         acc
-
-      item_uuid ->
-        delta =
-          Decimal.sub(
-            StockLedger.to_decimal(line["counted_quantity"]),
-            StockLedger.to_decimal(line["previous_quantity"])
-          )
-
-        cond do
-          Decimal.gt?(delta, Decimal.new("0")) ->
-            {Map.update(inflow_acc, item_uuid, delta, &Decimal.add(&1, delta)), outflow_acc}
-
-          Decimal.lt?(delta, Decimal.new("0")) ->
-            abs_delta = Decimal.abs(delta)
-
-            {inflow_acc,
-             Map.update(outflow_acc, item_uuid, abs_delta, &Decimal.add(&1, abs_delta))}
-
-          true ->
-            acc
-        end
     end
   end
 
   # Sums `line[field]` (coerced via `StockLedger.to_decimal/1`) across every
   # line of every doc, keyed by `item_uuid`. Lines with a missing item_uuid
   # or a zero (or negative — shouldn't happen post-audit, but defensive)
-  # quantity contribute nothing. Posted documents are already deduplicated
-  # by item_uuid on their own `lines` at posting time (see e.g.
-  # `GoodsReceipts.apply_stock_and_post/3`), so no re-dedup is needed here —
-  # and even if it weren't, summing duplicates is the *correct* behavior for
-  # a total-movement report.
+  # quantity contribute nothing. An item may be on several lines (different
+  # options); summing them is the movement of the item.
   defp sum_lines_by_item(docs, field) do
     Enum.reduce(docs, %{}, fn doc, acc ->
       Enum.reduce(doc.lines || [], acc, fn line, acc2 ->

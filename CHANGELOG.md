@@ -9,8 +9,15 @@ All notable changes to this project will be documented in this file.
 - **The `InvEnterBlur` hook exists** (#49): twenty inline fields named it, nothing defined it, so LiveView logged an unknown hook for each. It ships in the package's first JavaScript bundle, `priv/static/assets/phoenix_kit_warehouse.js`, declared by `js_sources/0`; the core requirement is unchanged. **The host needs** the `:phoenix_kit_js_sources` compiler and the `phoenix_kit_modules.js` script tag in its root layout (`mix phoenix_kit.update` sets up both).
 - **Enter in those fields now commits by leaving the field**, instead of submitting the form: a changed value is sent once, and an untouched field sends nothing. So Enter on an untouched stocktake count, seeded from stock or counted from a photo, no longer marks it as counted by hand, and Enter on an untouched sum no longer recomputes the unit price from the rounded sum on screen. Typing a value still does both.
 
+### Added
+
+- **A document line may carry `"options"`** (size, colour: `key`, `value`, and optional `name`, `label`), so one item can be on several lines that differ in them; the document pages show them under the item, and `receive_stock`, `set_stock` and `issue_stock` accept and answer them. `create_and_post` and the API take at most 20 per line and 255 characters per text and remove control characters; drafts written directly or filled by an import store them as given. Keys and values are compared exactly. No migration. Stock stays per item and location: the new count sheet and draft hints say so.
+
 ### Changed
 
+- **The lines of one item are added up wherever stock or a quantity per item is worked out.** A stocktake sets an item to the total of its lines. The insufficient-stock error reports one entry per item, with the item's total. Supplier orders stay one line per item.
+- **An item that a source kind gives on several lines is now summed**, with or without options, in the internal order import, reservations, committed quantities and proposed purchase prices. Before, the last line won or each line was netted against the whole committed quantity.
+- **A repeated line is judged by item and options**, not by item, when a document is posted.
 - **No inline event handler is left** (#48), so the module works under a nonce-based Content-Security-Policy (`script-src 'self' 'nonce-…'`). The responsibility select of a stocktake said `onsubmit="return false"`; it now carries `phx-submit={%Phoenix.LiveView.JS{}}`, an empty command with which LiveView cancels a submit and sends nothing. LiveView alone does it, so it works on every supported core; the core requirement is unchanged. `test/phoenix_kit_warehouse/web/csp_inline_tags_test.exs` fails on a new inline handler, or an inline `<script>`/`<style>` without a nonce, in `lib/`.
 
 ## 0.7.0 - 2026-10-27

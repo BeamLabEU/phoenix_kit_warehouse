@@ -1,8 +1,9 @@
 defmodule PhoenixKitWarehouse.API.Lines do
   @moduledoc """
   Prepares the `lines` of a warehouse document tool: resolves every product
-  ref to a live catalogue item, reads every quantity (and unit value),
-  and refuses a product that appears on more than one line.
+  ref to a live catalogue item, reads every quantity (and unit value) and the
+  options, and refuses a product that appears with the same options on more
+  than one line.
 
   Nothing here writes. Every problem of every line is collected, so a caller
   fixes the whole request in one pass; the document tools post nothing when
@@ -11,13 +12,15 @@ defmodule PhoenixKitWarehouse.API.Lines do
 
   alias PhoenixKitWarehouse.API.Quantity
   alias PhoenixKitWarehouse.API.Refs
+  alias PhoenixKitWarehouse.LineOptions
 
   @type line :: %{
           index: non_neg_integer(),
           ref: term(),
           item: Refs.resolved(),
           quantity: Decimal.t(),
-          unit_value: Decimal.t() | nil
+          unit_value: Decimal.t() | nil,
+          options: [LineOptions.option()]
         }
   @type error :: %{
           required(:path) => String.t(),
@@ -71,7 +74,7 @@ defmodule PhoenixKitWarehouse.API.Lines do
         {:ok, _line} -> []
       end)
 
-    case errors ++ duplicates(resolved) do
+    case errors ++ duplicates(raw_lines, resolved) do
       [] -> {:ok, lines}
       all -> {:error, Enum.sort_by(all, &error_index/1)}
     end
@@ -96,9 +99,10 @@ defmodule PhoenixKitWarehouse.API.Lines do
     path = "lines[#{index}]"
     quantity = Quantity.parse(Map.get(raw, "quantity"), minimum)
     unit_value = unit_value(raw, unit_value?)
+    options = options(raw)
 
     errors =
-      [ref: resolution, quantity: quantity, unit_value: unit_value]
+      [ref: resolution, quantity: quantity, unit_value: unit_value, options: options]
       |> Enum.flat_map(fn
         {field, {:error, detail}} -> [field_error(path, field, detail)]
         {_field, {:ok, _value}} -> []
@@ -107,17 +111,31 @@ defmodule PhoenixKitWarehouse.API.Lines do
     with [] <- errors,
          {:ok, item} <- resolution,
          {:ok, parsed_quantity} <- quantity,
-         {:ok, parsed_unit_value} <- unit_value do
+         {:ok, parsed_unit_value} <- unit_value,
+         {:ok, parsed_options} <- options do
       {:ok,
        %{
          index: index,
          ref: Map.get(raw, "ref"),
          item: item,
          quantity: parsed_quantity,
-         unit_value: parsed_unit_value
+         unit_value: parsed_unit_value,
+         options: parsed_options
        }}
     else
       _failed -> {:error, errors}
+    end
+  end
+
+  defp options(raw) do
+    case LineOptions.normalize(Map.get(raw, "options")) do
+      {:ok, options} ->
+        {:ok, options}
+
+      :error ->
+        {:error,
+         "options is a list of at most #{LineOptions.max_options()} {key, value} pairs, " <>
+           "each key once, each text at most #{LineOptions.max_length()} characters."}
     end
   end
 
@@ -142,27 +160,39 @@ defmodule PhoenixKitWarehouse.API.Lines do
 
   # Judged on the resolved item, so differently spelled refs to one product
   # are caught, and a line whose quantity is wrong is still checked. The first
-  # line keeps the product; every later one is refused.
-  defp duplicates(resolved) do
-    resolved
+  # line keeps the product and its options; every later one is refused. A line
+  # whose options cannot be read is reported for that alone.
+  defp duplicates(raw_lines, resolved) do
+    raw_lines
+    |> Enum.zip(resolved)
     |> Enum.with_index()
     |> Enum.flat_map(fn
-      {{:ok, item}, index} -> [{item.uuid, index}]
-      {{:error, _error}, _index} -> []
+      {{raw, {:ok, item}}, index} -> keyed(raw, item, index)
+      {{_raw, {:error, _error}}, _index} -> []
     end)
     |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
-    |> Enum.flat_map(fn {_uuid, [first | rest]} ->
+    |> Enum.flat_map(fn {_line_key, [first | rest]} ->
       Enum.map(rest, fn index ->
         %{
           path: "lines[#{index}]",
           code: "duplicate_line",
           message:
-            "This product is already on lines[#{first}]; put the whole quantity on one line.",
+            "This product with these options is already on lines[#{first}]; " <>
+              "put the whole quantity on one line.",
           first_line: first
         }
       end)
     end)
   end
+
+  defp keyed(%{} = raw, item, index) do
+    case options(raw) do
+      {:ok, options} -> [{{item.uuid, LineOptions.identity(%{"options" => options})}, index}]
+      {:error, _message} -> []
+    end
+  end
+
+  defp keyed(_raw, item, index), do: [{{item.uuid, []}, index}]
 
   defp error_index(%{path: path}) do
     case Regex.run(~r/\Alines\[(\d+)\]/, path) do

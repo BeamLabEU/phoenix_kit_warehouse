@@ -36,7 +36,9 @@ defmodule PhoenixKitWarehouse.CostProposals do
     Called once per eligible line. Return `nil` to skip a pair (no junction row).
 
   A line is eligible when both `item_uuid` and a numeric `unit_value` are
-  present. `unit_value` may be a `Decimal`, string, integer, or float.
+  present. `unit_value` may be a `Decimal`, string, integer, or float. An item
+  on several eligible lines (different options) gives one proposal, at the
+  price of the last of them: the one the posting left on the stock row.
 
   A proposal is generated when the resolver returns a non-nil info struct
   **and** `Decimal.compare(unit_value, info.unit_cost || 0) != :eq`.
@@ -58,7 +60,9 @@ defmodule PhoenixKitWarehouse.CostProposals do
 
   def derive(lines, supplier_uuid, resolver)
       when is_binary(supplier_uuid) and is_function(resolver, 2) do
-    Enum.flat_map(lines, fn line ->
+    lines
+    |> last_priced_per_item()
+    |> Enum.flat_map(fn line ->
       item_uuid = line["item_uuid"]
       unit_value = parse_decimal(line["unit_value"])
 
@@ -137,6 +141,14 @@ defmodule PhoenixKitWarehouse.CostProposals do
   end
 
   # ── Private helpers ─────────────────────────────────────────────────────────
+
+  defp last_priced_per_item(lines) do
+    lines
+    |> Enum.filter(&(&1["item_uuid"] && parse_decimal(&1["unit_value"])))
+    |> Enum.reverse()
+    |> Enum.uniq_by(& &1["item_uuid"])
+    |> Enum.reverse()
+  end
 
   # unit_cost is stored as NUMERIC(14,4) (core V149) — both the divergence
   # comparison and the applied price are rounded to that scale, otherwise a

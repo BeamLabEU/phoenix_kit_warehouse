@@ -47,6 +47,7 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
 
   alias PhoenixKitWarehouse.Web.Components.LineExplanations
 
+  alias PhoenixKitWarehouse.Web.Components.LineOptionsText
   alias PhoenixKitWarehouse.Web.ItemSelectorScope
   alias PhoenixKitWarehouse.Web.SupplierOrderPreview, as: Preview
   alias PhoenixKitWarehouse.Web.TrashActions
@@ -1221,6 +1222,12 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
                 </div>
               <% end %>
             </div>
+            <LineOptionsText.taken_hint
+              status={@order && @order.status}
+              source_refs={@order && @order.source_refs}
+              source_types={:registered_kinds}
+              lines={@lines}
+            />
             <.internal_order_lines_table
               lines={@lines}
               names={@names}
@@ -1347,6 +1354,7 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
                 <div class="font-medium">
                   {Map.get(@names, line["item_uuid"]) || line["name"] || "—"}
                 </div>
+                <LineOptionsText.line_options line={line} />
                 <div :if={line["sku"]} class="text-xs text-base-content/50 font-mono">
                   {line["sku"]}
                 </div>
@@ -1550,7 +1558,8 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
   defp selected_items(lines) do
     Enum.reduce(lines, %{}, fn
       %{"item_uuid" => uuid} = line, acc when is_binary(uuid) ->
-        Map.put(acc, uuid, StockLedger.to_decimal(line["required_quantity"]))
+        quantity = StockLedger.to_decimal(line["required_quantity"])
+        Map.update(acc, uuid, quantity, &Decimal.add(&1, quantity))
 
       _, acc ->
         acc
