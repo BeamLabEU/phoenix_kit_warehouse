@@ -501,8 +501,9 @@ defmodule PhoenixKitWarehouse.API.Write do
     end
   end
 
-  # The stock rows were locked by the shortage check (`GoodsIssues.check_stock/3`)
-  # before `previous_quantity` was read, so `from` is exact.
+  # The posting derives `previous_quantity` from the quantity the atomic
+  # decrement returned, so `from` is exact even when another document moved
+  # the same stock between the read and the write.
   defp change(:issue, line, audited, _totals) do
     from = StockLedger.to_decimal(audited["previous_quantity"])
     {from, Decimal.sub(from, line.quantity)}

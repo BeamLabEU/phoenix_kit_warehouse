@@ -352,10 +352,21 @@ defmodule PhoenixKitWarehouse.Transfers do
     end
   end
 
-  defp movement_balances(:out, balance, qty), do: {Decimal.add(balance, qty), balance}
+  # `{before, after}` of one line's movement, from the quantity the atomic
+  # write returned — exact even when another document moved the same stock in
+  # between. The mover returns a Decimal (`issue_quantity/3`) or a `%Stock{}`
+  # (`receive_quantity/3`); both shapes are read.
+  defp movement_balances(direction, result, qty) do
+    new_balance = movement_quantity(result)
 
-  defp movement_balances(:in, %{quantity: balance}, qty),
-    do: {Decimal.sub(balance, qty), balance}
+    case direction do
+      :out -> {Decimal.add(new_balance, qty), new_balance}
+      :in -> {Decimal.sub(new_balance, qty), new_balance}
+    end
+  end
+
+  defp movement_quantity(%{quantity: quantity}), do: StockLedger.to_decimal(quantity)
+  defp movement_quantity(quantity), do: StockLedger.to_decimal(quantity)
 
   defp maybe_move(mover, item_uuid, qty) do
     if Decimal.equal?(qty, Decimal.new("0")) do
