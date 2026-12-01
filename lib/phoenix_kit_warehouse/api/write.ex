@@ -467,26 +467,28 @@ defmodule PhoenixKitWarehouse.API.Write do
   defp iso(%DateTime{} = at), do: DateTime.to_iso8601(at)
 
   defp posted_results(request, doc) do
+    audited = Map.new(doc.lines, &{LineOptions.line_key(&1), &1})
     totals = request_totals(request)
 
     Enum.map(request.lines, fn line ->
-      {from, to} = change(request.kind, line, doc, totals)
+      {from, to} = change(request.kind, line, Map.fetch!(audited, request_key(line)), totals)
       from_to(line, from, to)
     end)
   end
 
   # Public only so that a test can feed a document whose `previous_quantity`
-  # and `resulting_quantity` disagree, which is what a concurrent writer
-  # produces.
+  # and `resulting_quantity` disagree, as can happen on older receipts.
   @doc false
   @spec line_change(:receipt | :inventory | :issue, map(), map()) :: {Decimal.t(), Decimal.t()}
-  def line_change(kind, line, doc),
-    do: change(kind, line, doc, %{line.item.uuid => line.quantity})
+  def line_change(kind, line, doc) do
+    key = request_key(line)
+    audited = Enum.find(doc.lines, %{}, &(LineOptions.line_key(&1) == key))
+    change(kind, line, audited, %{line.item.uuid => line.quantity})
+  end
 
   # `{from, to}` of one line of a posted document, from its audited lines.
   # `totals` is what the request asks of each product (`request_totals/1`).
-  defp change(:receipt, line, doc, _totals) do
-    audited = audited_line(doc, line)
+  defp change(:receipt, line, audited, _totals) do
     from = StockLedger.to_decimal(audited["previous_quantity"])
 
     case audited["resulting_quantity"] do
@@ -501,22 +503,15 @@ defmodule PhoenixKitWarehouse.API.Write do
 
   # The stock rows were locked by the shortage check (`GoodsIssues.check_stock/3`)
   # before `previous_quantity` was read, so `from` is exact.
-  defp change(:issue, line, doc, _totals) do
-    audited = audited_line(doc, line)
+  defp change(:issue, line, audited, _totals) do
     from = StockLedger.to_decimal(audited["previous_quantity"])
     {from, Decimal.sub(from, line.quantity)}
   end
 
-  defp change(:inventory, line, doc, totals) do
+  defp change(:inventory, line, audited, totals) do
     # The prior quantity of an inventory line is read under a row lock inside
     # the posting transaction (`Inventories.locked_prior_stock/3`): exact.
-    audited = audited_line(doc, line)
     {StockLedger.to_decimal(audited["previous_quantity"]), totals[line.item.uuid]}
-  end
-
-  defp audited_line(doc, line) do
-    line_key = request_key(line)
-    Enum.find(doc.lines, %{}, &(LineOptions.line_key(&1) == line_key))
   end
 
   # --- a retry: the reference already names a posted document ------------------

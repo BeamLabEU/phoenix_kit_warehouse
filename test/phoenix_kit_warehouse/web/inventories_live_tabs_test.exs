@@ -209,8 +209,8 @@ defmodule PhoenixKitWarehouse.Web.InventoriesLiveTabsTest do
       {:ok, lv, _html} = live(conn, warehouse_path())
       html = expand_stock_groups(lv)
 
-      assert html =~ "Stocked Present"
-      refute html =~ "Unstocked Absent"
+      assert html =~ stocked.name
+      refute html =~ unstocked.name
     end
 
     test "empty stock shows no-items placeholder", %{conn: conn} do

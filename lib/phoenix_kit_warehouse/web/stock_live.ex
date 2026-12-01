@@ -336,7 +336,7 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
   # Keys that match no section of the current sheet are ignored.
   @impl true
   def handle_event("toggle_stock_group", %{"key" => key}, socket) do
-    if key in WarehouseBrowser.stock_group_keys(socket.assigns.stock_items) do
+    if WarehouseBrowser.stock_group?(socket.assigns.stock_items, key) do
       expanded = socket.assigns.expanded_stock_groups
 
       expanded =

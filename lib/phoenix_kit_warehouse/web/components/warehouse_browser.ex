@@ -575,7 +575,7 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
     * `"toggle_stock_group"` with `%{"key" => key}` — a category header was
       clicked. `key` is a `stock_group_key/2` value; add it to (or remove it
       from) the set passed back as `expanded_groups`. Ignore keys that are not
-      in `stock_group_keys/1` for the current `stock_items`.
+      present in the current `stock_items` (see `stock_group?/2`).
 
   Without a `"toggle_stock_group"` clause a click raises
   `FunctionClauseError` in the host.
@@ -1173,14 +1173,9 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
     "#{catalogue && catalogue.uuid}--#{(category && category.uuid) || "none"}"
   end
 
-  @doc """
-  Keys (`stock_group_key/2`) of every category section `stock_sheet/1` can
-  render for `stock_items` — the keys a `"toggle_stock_group"` event may carry.
-  """
-  def stock_group_keys(items) do
-    for {catalogue, by_category} <- group_stock_items(items),
-        {category, _entries} <- by_category,
-        do: stock_group_key(catalogue, category)
+  @doc "Whether the stock sheet contains a section with this key."
+  def stock_group?(items, key) do
+    Enum.any?(items, fn %{item: item} -> stock_group_key(item.catalogue, item.category) == key end)
   end
 
   defp quantity_total(entries),

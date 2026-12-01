@@ -460,7 +460,7 @@ defmodule PhoenixKitWarehouse.GoodsReceipts do
     stock_map =
       item_uuids
       |> StockLedger.stock_for_items_at_location(locked.location_uuid, repo)
-      |> Map.new(&{&1.item_uuid, &1})
+      |> Map.new(&{&1.item_uuid, &1.quantity})
 
     case receive_lines(lines, stock_map, locked.location_uuid, repo) do
       {:ok, audited_lines} ->
@@ -481,27 +481,24 @@ defmodule PhoenixKitWarehouse.GoodsReceipts do
     lines
     |> Enum.with_index()
     |> Enum.sort_by(fn {line, _index} -> String.downcase(line["item_uuid"] || "") end)
-    |> Enum.reduce_while({:ok, [], %{}}, fn {line, index}, {:ok, acc, received} ->
+    |> Enum.reduce_while({:ok, [], stock_map}, fn {line, index}, {:ok, acc, balances} ->
       item_uuid = line["item_uuid"]
       received_qty = StockLedger.to_decimal(line["received_quantity"])
       unit_value = StockLedger.to_decimal_or_nil(line["unit_value"])
-      earlier = Map.get(received, item_uuid, Decimal.new("0"))
-
-      prior = Map.get(stock_map, item_uuid)
-      on_hand = if prior, do: prior.quantity, else: Decimal.new("0")
-      audited_line = Map.put(line, "previous_quantity", Decimal.add(on_hand, earlier))
-      received = Map.put(received, item_uuid, Decimal.add(earlier, received_qty))
+      prior = Map.get(balances, item_uuid, Decimal.new(0))
 
       case maybe_receive(item_uuid, received_qty, unit_value, location_uuid, repo) do
         :skip ->
-          {:cont, {:ok, [{index, audited_line} | acc], received}}
+          audited = Map.put(line, "previous_quantity", prior)
+          {:cont, {:ok, [{index, audited} | acc], balances}}
 
-        # The quantity returned by the atomic add: exact even when another
-        # document moved the same stock after `previous_quantity` was read
-        # above (the API derives its `{from, to}` from it).
         {:ok, stock} ->
-          audited = Map.put(audited_line, "resulting_quantity", stock.quantity)
-          {:cont, {:ok, [{index, audited} | acc], received}}
+          audited =
+            line
+            |> Map.put("previous_quantity", Decimal.sub(stock.quantity, received_qty))
+            |> Map.put("resulting_quantity", stock.quantity)
+
+          {:cont, {:ok, [{index, audited} | acc], Map.put(balances, item_uuid, stock.quantity)}}
 
         {:error, reason} ->
           {:halt, {:error, reason}}

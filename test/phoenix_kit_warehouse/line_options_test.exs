@@ -23,7 +23,7 @@ defmodule PhoenixKitWarehouse.LineOptionsTest do
     test "drops blank display texts and unknown keys" do
       assert {:ok, [%{"key" => "size", "value" => "m"}]} =
                LineOptions.normalize([
-                 %{"key" => "size", "value" => "m", "label" => " ", "extra" => 1}
+                 %{"key" => "size", "value" => "m", "label" => " ", {:unknown, :field} => 1}
                ])
     end
 

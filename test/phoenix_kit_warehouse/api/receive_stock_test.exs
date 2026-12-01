@@ -525,11 +525,10 @@ defmodule PhoenixKitWarehouse.API.ReceiveStockTest do
              {a.uuid, a.name, a.sku, a.unit, a.catalogue_uuid}
   end
 
-  test "from of a receipt line is derived from resulting_quantity, not from the unlocked previous_quantity" do
+  test "a historical receipt with a stale previous_quantity uses the atomic result" do
     item_uuid = Ecto.UUID.generate()
 
-    # What a concurrent writer produces: previous_quantity was read before the
-    # add and is stale, resulting_quantity is what the atomic add returned.
+    # Older receipts sampled the previous quantity before the atomic add.
     doc = %{
       lines: [
         %{"item_uuid" => item_uuid, "previous_quantity" => "5", "resulting_quantity" => "9"}

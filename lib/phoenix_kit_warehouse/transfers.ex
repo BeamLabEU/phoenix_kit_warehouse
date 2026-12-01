@@ -222,7 +222,7 @@ defmodule PhoenixKitWarehouse.Transfers do
     stock_map =
       item_uuids
       |> StockLedger.stock_for_items_at_location(locked.source_location_uuid, repo)
-      |> Map.new(&{&1.item_uuid, &1})
+      |> Map.new(&{&1.item_uuid, &1.quantity})
 
     mover = fn item_uuid, qty ->
       StockLedger.issue_quantity(item_uuid, qty,
@@ -295,7 +295,7 @@ defmodule PhoenixKitWarehouse.Transfers do
     stock_map =
       item_uuids
       |> StockLedger.stock_for_items_at_location(locked.destination_location_uuid, repo)
-      |> Map.new(&{&1.item_uuid, &1})
+      |> Map.new(&{&1.item_uuid, &1.quantity})
 
     mover = fn item_uuid, qty ->
       StockLedger.receive_quantity(item_uuid, qty,
@@ -327,20 +327,22 @@ defmodule PhoenixKitWarehouse.Transfers do
   # the quantity the first one left (`:out`) or reached (`:in`).
   defp apply_lines(lines, stock_map, audit_key, mover, direction) do
     result =
-      Enum.reduce_while(lines, {:ok, [], %{}}, fn line, {:ok, acc, moved} ->
+      Enum.reduce_while(lines, {:ok, [], stock_map}, fn line, {:ok, acc, balances} ->
         item_uuid = line["item_uuid"]
         qty = StockLedger.to_decimal(line["transfer_quantity"])
-        earlier = Map.get(moved, item_uuid, Decimal.new("0"))
-
-        prior = Map.get(stock_map, item_uuid)
-        on_hand = if prior, do: prior.quantity, else: Decimal.new("0")
-        audited_line = Map.put(line, audit_key, quantity_after(direction, on_hand, earlier))
-        moved = Map.put(moved, item_uuid, Decimal.add(earlier, qty))
 
         case maybe_move(mover, item_uuid, qty) do
-          :skip -> {:cont, {:ok, [audited_line | acc], moved}}
-          {:ok, _} -> {:cont, {:ok, [audited_line | acc], moved}}
-          {:error, reason} -> {:halt, {:error, reason}}
+          :skip ->
+            audited = Map.put(line, audit_key, Map.get(balances, item_uuid, Decimal.new(0)))
+            {:cont, {:ok, [audited | acc], balances}}
+
+          {:ok, result} ->
+            {before, after_qty} = movement_balances(direction, result, qty)
+            audited = Map.put(line, audit_key, before)
+            {:cont, {:ok, [audited | acc], Map.put(balances, item_uuid, after_qty)}}
+
+          {:error, reason} ->
+            {:halt, {:error, reason}}
         end
       end)
 
@@ -350,8 +352,10 @@ defmodule PhoenixKitWarehouse.Transfers do
     end
   end
 
-  defp quantity_after(:out, on_hand, moved), do: Decimal.sub(on_hand, moved)
-  defp quantity_after(:in, on_hand, moved), do: Decimal.add(on_hand, moved)
+  defp movement_balances(:out, balance, qty), do: {Decimal.add(balance, qty), balance}
+
+  defp movement_balances(:in, %{quantity: balance}, qty),
+    do: {Decimal.sub(balance, qty), balance}
 
   defp maybe_move(mover, item_uuid, qty) do
     if Decimal.equal?(qty, Decimal.new("0")) do
@@ -450,7 +454,7 @@ defmodule PhoenixKitWarehouse.Transfers do
     stock_map =
       item_uuids
       |> StockLedger.stock_for_items_at_location(locked.source_location_uuid, repo)
-      |> Map.new(&{&1.item_uuid, &1})
+      |> Map.new(&{&1.item_uuid, &1.quantity})
 
     mover = fn item_uuid, qty ->
       StockLedger.receive_quantity(item_uuid, qty,

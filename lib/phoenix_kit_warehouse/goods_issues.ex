@@ -514,7 +514,7 @@ defmodule PhoenixKitWarehouse.GoodsIssues do
     stock_map =
       item_uuids
       |> StockLedger.stock_for_items_at_location(locked.location_uuid, repo)
-      |> Map.new(&{&1.item_uuid, &1})
+      |> Map.new(&{&1.item_uuid, &1.quantity})
 
     case issue_lines(lines, stock_map, locked.location_uuid, repo) do
       {:ok, audited_lines} ->
@@ -536,20 +536,23 @@ defmodule PhoenixKitWarehouse.GoodsIssues do
     lines
     |> Enum.with_index()
     |> Enum.sort_by(fn {line, _index} -> String.downcase(line["item_uuid"] || "") end)
-    |> Enum.reduce_while({:ok, [], %{}}, fn {line, index}, {:ok, acc, issued} ->
+    |> Enum.reduce_while({:ok, [], stock_map}, fn {line, index}, {:ok, acc, balances} ->
       item_uuid = line["item_uuid"]
       issued_qty = StockLedger.to_decimal(line["issued_quantity"])
-      earlier = Map.get(issued, item_uuid, Decimal.new("0"))
-
-      prior = Map.get(stock_map, item_uuid)
-      on_hand = if prior, do: prior.quantity, else: Decimal.new("0")
-      audited_line = Map.put(line, "previous_quantity", Decimal.sub(on_hand, earlier))
-      issued = Map.put(issued, item_uuid, Decimal.add(earlier, issued_qty))
+      prior = Map.get(balances, item_uuid, Decimal.new(0))
 
       case maybe_issue(item_uuid, issued_qty, location_uuid, repo) do
-        :skip -> {:cont, {:ok, [{index, audited_line} | acc], issued}}
-        {:ok, _new_qty} -> {:cont, {:ok, [{index, audited_line} | acc], issued}}
-        {:error, reason} -> {:halt, {:error, reason}}
+        :skip ->
+          audited = Map.put(line, "previous_quantity", prior)
+          {:cont, {:ok, [{index, audited} | acc], balances}}
+
+        {:ok, new_qty} ->
+          audited = Map.put(line, "previous_quantity", Decimal.add(new_qty, issued_qty))
+
+          {:cont, {:ok, [{index, audited} | acc], Map.put(balances, item_uuid, new_qty)}}
+
+        {:error, reason} ->
+          {:halt, {:error, reason}}
       end
     end)
     |> case do

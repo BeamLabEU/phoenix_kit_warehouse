@@ -3,8 +3,7 @@ defmodule PhoenixKitWarehouse.API.ReceiptConcurrencyTest do
   Receipts of one item posting at once record
   an exact `{from, to}` each (`to` is the quantity the atomic add returned,
   `from` is `to` minus the received quantity), so together they form one
-  unbroken chain from the seeded stock to the final stock. `previous_quantity`,
-  read before the add and without a lock, could not promise that.
+  unbroken chain from the seeded stock to the final stock. The document stores both balances.
   """
 
   use ExUnit.Case, async: false
@@ -66,7 +65,14 @@ defmodule PhoenixKitWarehouse.API.ReceiptConcurrencyTest do
       receipts
       |> Enum.map(fn %{lines: [line]} ->
         to = StockLedger.to_decimal(line["resulting_quantity"])
-        {Decimal.sub(to, StockLedger.to_decimal(line["received_quantity"])), to}
+        from = StockLedger.to_decimal(line["previous_quantity"])
+
+        assert Decimal.equal?(
+                 Decimal.add(from, StockLedger.to_decimal(line["received_quantity"])),
+                 to
+               )
+
+        {from, to}
       end)
       |> Enum.sort_by(&elem(&1, 1), Decimal)
 

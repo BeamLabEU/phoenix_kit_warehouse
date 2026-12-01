@@ -284,7 +284,8 @@ defmodule PhoenixKitWarehouse.LinesByOptionsTest do
     test "price proposals name an item once, at the price the stock keeps", %{item: item} do
       lines = [
         Map.put(line(item, "received_quantity", "1", @m), "unit_value", "5"),
-        Map.put(line(item, "received_quantity", "1", @l), "unit_value", "6")
+        Map.put(line(item, "received_quantity", "1", @l), "unit_value", "6"),
+        Map.put(line(item, "received_quantity", "0", nil), "unit_value", "9")
       ]
 
       assert [proposal] =

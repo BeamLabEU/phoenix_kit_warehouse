@@ -63,7 +63,8 @@ defmodule PhoenixKitWarehouse.Web.JSHooksTest do
 
     # Guards the reading of core's files: a pattern that stopped matching would
     # leave every core hook reported as unknown.
-    assert "RowMenu" in core and "SortableGrid" in core
+    assert "RowMenu" in core and "SortableGrid" in core,
+           "expected RowMenu and SortableGrid in #{:code.priv_dir(:phoenix_kit)}/static/assets/phoenix_kit*.js"
 
     unknown =
       for {path, tag} <- hooked_tags(),

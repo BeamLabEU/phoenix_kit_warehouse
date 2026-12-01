@@ -65,12 +65,10 @@ defmodule PhoenixKitWarehouse.LineOptions do
 
   # `text` reads one text of the option: `written_text/1` or `stored_text/1`.
   defp normalize_option(%{} = option, text) when not is_struct(option) do
-    option = Map.new(option, fn {key, value} -> {to_string(key), value} end)
-
-    with {:ok, key} when is_binary(key) <- text.(option["key"]),
-         {:ok, value} when is_binary(value) <- text.(option["value"]),
-         {:ok, name} <- text.(option["name"]),
-         {:ok, label} <- text.(option["label"]) do
+    with {:ok, key} when is_binary(key) <- text.(Map.get(option, "key", option[:key])),
+         {:ok, value} when is_binary(value) <- text.(Map.get(option, "value", option[:value])),
+         {:ok, name} <- text.(Map.get(option, "name", option[:name])),
+         {:ok, label} <- text.(Map.get(option, "label", option[:label])) do
       {:ok,
        %{"key" => key, "value" => value}
        |> put_text("name", name)
