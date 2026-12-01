@@ -3254,3 +3254,18 @@ msgstr "Нечего формировать: ни одна строка не з�
 #, elixir-autogen, elixir-format
 msgid "Also possible:"
 msgstr "Возможно также:"
+
+#: lib/phoenix_kit_warehouse/web/components/warehouse_browser.ex
+#, elixir-autogen, elixir-format
+msgid "All"
+msgstr "Все"
+
+#: lib/phoenix_kit_warehouse/web/components/warehouse_browser.ex
+#, elixir-autogen, elixir-format
+msgid "No category"
+msgstr "Без категории"
+
+#: lib/phoenix_kit_warehouse/web/components/warehouse_browser.ex
+#, elixir-autogen, elixir-format
+msgid "Group"
+msgstr "Группа"

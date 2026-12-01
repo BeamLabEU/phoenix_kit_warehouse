@@ -4,7 +4,12 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
 
   Two views, toggled per-user:
   - **Grouped** (default): read-only catalogue/category tree via
-    `WarehouseBrowser.stock_sheet`.
+    `WarehouseBrowser.stock_sheet`. A group picker next to the view toggle
+    (`WarehouseBrowser.stock_group_filter`) narrows the sheet to one category
+    or to the items without a category; the choice lives in the `?group=` URL
+    param. Each category is a collapsible section that starts closed — which
+    sections are open is per-mount state (`:expanded_stock_groups`), and a
+    chosen group is always shown open.
   - **Flat**: full table-parity view backed by `PhoenixKitWarehouse.ColumnConfig.Stock`
     — global search, per-column filtering, sorting, and configurable columns.
 
@@ -20,9 +25,11 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
   Deficits` / `MinStockSettings`), always computed across every warehouse
   regardless of `:warehouse_scope` (same as `Deficits.available_by_item/0`).
   Grouped shows a light warning icon next to items below their configured
-  minimum; Flat additionally exposes `Min. quantity` (inline-editable),
-  `Available`, and `Deficit` columns, a per-row highlight, a "Deficit"
-  filter, and a "Create supplier order" action button on deficit rows.
+  minimum, and on the header of a category holding any (with their count), so
+  a closed category still shows it; Flat additionally exposes `Min. quantity`
+  (inline-editable), `Available`, and `Deficit` columns, a per-row highlight,
+  a "Deficit" filter, and a "Create supplier order" action button on deficit
+  rows.
 
   Admin-chrome pattern: self-wrapping render with `LayoutWrapper.app_layout`
   so the page title lands in the global admin header (see `:self_wrapped_layout`
@@ -32,13 +39,16 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
   use PhoenixKitWeb, :live_view
   use Gettext, backend: PhoenixKitWarehouse.Gettext
 
-  # Search and sort live in the query string so a filtered list is a real URL:
-  # shareable, reload-proof, and Back returns to the previous query instead of
-  # leaving the page. `stock_view` and `warehouse_scope` are per-user
+  # Search, sort and the Grouped view's group live in the query string so a
+  # filtered list is a real URL: shareable, reload-proof, and Back returns to
+  # the previous query instead of leaving the page. `group` is "" (all),
+  # "none" (no category) or a category uuid; WarehouseBrowser resolves an
+  # unknown value to "all". `stock_view` and `warehouse_scope` are per-user
   # ViewConfig preferences — they intentionally stay out of the URL.
   use PhoenixKitWeb.Live.UrlState,
     params: [
       search: [default: "", url_key: "q"],
+      group: [default: "", url_key: "group"],
       sort_by: [
         default: "item",
         url_key: "sort",
@@ -116,6 +126,7 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
       |> assign(:stock_items_loaded?, false)
       |> assign(:stock_rows, [])
       |> assign(:stock_view, stock_view)
+      |> assign(:expanded_stock_groups, MapSet.new())
       |> assign(:warehouses, StockLedger.list_warehouses())
       |> assign(:warehouse_scope, warehouse_scope)
       |> assign(:current_user_uuid, user_uuid)
@@ -313,6 +324,30 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
   @impl true
   def handle_event("search", %{"search" => search}, socket) do
     {:noreply, push_url_state(socket, [search: search], replace: true)}
+  end
+
+  @impl true
+  def handle_event("set_group", %{"group" => group}, socket) do
+    {:noreply, push_url_state(socket, group: group)}
+  end
+
+  # Opens/closes one category section of the Grouped sheet. Per-mount UI state,
+  # like the catalogue tree's expanded sets — deliberately not in the URL.
+  # Keys that match no section of the current sheet are ignored.
+  @impl true
+  def handle_event("toggle_stock_group", %{"key" => key}, socket) do
+    if key in WarehouseBrowser.stock_group_keys(socket.assigns.stock_items) do
+      expanded = socket.assigns.expanded_stock_groups
+
+      expanded =
+        if MapSet.member?(expanded, key),
+          do: MapSet.delete(expanded, key),
+          else: MapSet.put(expanded, key)
+
+      {:noreply, assign(socket, :expanded_stock_groups, expanded)}
+    else
+      {:noreply, socket}
+    end
   end
 
   @impl true
@@ -668,6 +703,14 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
               </select>
             </form>
           <% end %>
+
+          <%!-- Group picker: narrows the Grouped sheet to one category (URL-backed) --%>
+          <WarehouseBrowser.stock_group_filter
+            :if={@stock_view == "grouped" and @stock_items != []}
+            stock_items={@stock_items}
+            group={@group}
+            locale={@locale}
+          />
         </div>
 
         <%= if @stock_view == "flat" do %>
@@ -832,7 +875,12 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
           />
         <% else %>
           <%!-- Grouped view (default): catalogue → category tree --%>
-          <WarehouseBrowser.stock_sheet stock_items={@stock_items} locale={@locale} />
+          <WarehouseBrowser.stock_sheet
+            stock_items={@stock_items}
+            group={@group}
+            expanded_groups={@expanded_stock_groups}
+            locale={@locale}
+          />
         <% end %>
 
         <%!--

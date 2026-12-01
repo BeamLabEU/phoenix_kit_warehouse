@@ -74,6 +74,16 @@ defmodule PhoenixKitWarehouse.GettextTest do
     end)
   end
 
+  test "et, ru and uk translate the stock group filter strings" do
+    for locale <- ~w(et ru uk), msgid <- ["All", "No category", "Group"] do
+      with_locale(locale, fn ->
+        refute t(msgid) == msgid, "#{msgid} is not translated into #{locale}"
+      end)
+    end
+
+    with_locale("uk", fn -> assert t("No category") == "Без категорії" end)
+  end
+
   test "et, ru and uk translate the trash strings" do
     for locale <- ~w(et ru uk),
         msgid <- [

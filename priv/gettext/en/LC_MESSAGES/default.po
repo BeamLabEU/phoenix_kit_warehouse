@@ -3247,3 +3247,18 @@ msgstr "Nothing to generate: no line is ordered from a supplier"
 #, elixir-autogen, elixir-format
 msgid "Also possible:"
 msgstr "Also possible:"
+
+#: lib/phoenix_kit_warehouse/web/components/warehouse_browser.ex
+#, elixir-autogen, elixir-format
+msgid "All"
+msgstr "All"
+
+#: lib/phoenix_kit_warehouse/web/components/warehouse_browser.ex
+#, elixir-autogen, elixir-format
+msgid "No category"
+msgstr "No category"
+
+#: lib/phoenix_kit_warehouse/web/components/warehouse_browser.ex
+#, elixir-autogen, elixir-format
+msgid "Group"
+msgstr "Group"

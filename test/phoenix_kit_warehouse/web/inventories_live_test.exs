@@ -99,7 +99,8 @@ defmodule PhoenixKitWarehouse.Web.InventoriesLiveTest do
       {:ok, _} = Warehouse.upsert_quantity(stocked.uuid, "42", unit_value: Decimal.new("5.00"))
 
       conn = log_in_admin(conn, admin)
-      {:ok, _lv, html} = live(conn, warehouse_path())
+      {:ok, lv, _html} = live(conn, warehouse_path())
+      html = expand_stock_groups(lv)
 
       # In-stock item is shown with its quantity; the un-stocked one is not.
       assert html =~ stocked.name
@@ -129,7 +130,8 @@ defmodule PhoenixKitWarehouse.Web.InventoriesLiveTest do
       {:ok, _} = Warehouse.upsert_quantity(item.uuid, "10", unit_value: nil)
 
       conn = log_in_admin(conn, admin)
-      {:ok, _lv, html} = live(conn, warehouse_path())
+      {:ok, lv, _html} = live(conn, warehouse_path())
+      html = expand_stock_groups(lv)
 
       assert html =~ item.name
       # The placeholder dash for missing total value

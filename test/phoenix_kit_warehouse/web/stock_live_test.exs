@@ -10,6 +10,7 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
   alias PhoenixKitWarehouse.MinStockSettings
   alias PhoenixKitWarehouse.StockLedger
   alias PhoenixKitWarehouse.SupplierOrders
+  alias PhoenixKitWarehouse.Web.Components.WarehouseBrowser
 
   defp email, do: "wh-#{System.unique_integer([:positive])}@example.com"
 
@@ -142,7 +143,8 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
       {:ok, _} = StockLedger.upsert_quantity(item_a.uuid, "4", location_uuid: loc_a.uuid)
       {:ok, _} = StockLedger.upsert_quantity(item_b.uuid, "6", location_uuid: loc_b.uuid)
 
-      {:ok, lv, html} = live(login(conn, a), path())
+      {:ok, lv, _html} = live(login(conn, a), path())
+      html = expand_stock_groups(lv)
       assert html =~ "Alpha Widget"
       assert html =~ "Beta Widget"
 
@@ -158,7 +160,8 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
       assert Map.get(cfg, "warehouse_scope") == loc_a.uuid
 
       # persisted: a fresh mount opens already scoped to loc_a
-      {:ok, _lv2, html2} = live(login(conn, a), path())
+      {:ok, lv2, _html} = live(login(conn, a), path())
+      html2 = expand_stock_groups(lv2)
       assert html2 =~ "Alpha Widget"
       refute html2 =~ "Beta Widget"
     end
@@ -196,6 +199,7 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
       {:ok, _} = StockLedger.upsert_quantity(item_b.uuid, "6", location_uuid: loc_b.uuid)
 
       {:ok, lv, _html} = live(login(conn, a), path())
+      expand_stock_groups(lv)
 
       lv
       |> element("form[phx-change='set_warehouse_scope']")
@@ -384,7 +388,8 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
       {:ok, _} = StockLedger.upsert_quantity(item.uuid, "1")
       {:ok, _} = MinStockSettings.set_min_quantity(item.uuid, "5")
 
-      {:ok, _lv, html} = live(login(conn, a), path())
+      {:ok, lv, _html} = live(login(conn, a), path())
+      html = expand_stock_groups(lv)
 
       assert html =~ "Grouped Deficit Widget"
       assert html =~ "hero-exclamation-triangle"
@@ -464,6 +469,375 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
       assert line["item_uuid"] == item.uuid
       assert Decimal.equal?(StockLedger.to_decimal(line["ordered_quantity"]), Decimal.new("5"))
       assert Decimal.equal?(StockLedger.to_decimal(line["on_hand_quantity"]), Decimal.new("2"))
+    end
+  end
+
+  describe "group filter (Grouped view)" do
+    defp create_category!(cat, name) do
+      {:ok, category} = Catalogue.create_category(%{name: name, catalogue_uuid: cat.uuid})
+      category
+    end
+
+    # An item with a stock balance of 1, optionally filed under `category`.
+    defp stocked_item!(cat, category, name, opts \\ []) do
+      {:ok, item} =
+        Catalogue.create_item(%{
+          name: name,
+          catalogue_uuid: cat.uuid,
+          category_uuid: category && category.uuid,
+          base_price: "10.00",
+          status: "active",
+          sku: "SK-#{System.unique_integer([:positive])}"
+        })
+
+      {:ok, _} = StockLedger.upsert_quantity(item.uuid, "1", opts)
+      item
+    end
+
+    defp row?(lv, item), do: has_element?(lv, ~s(tr[phx-value-uuid="#{item.uuid}"]))
+
+    defp section(cat, category),
+      do: "#stock-group-#{WarehouseBrowser.stock_group_key(cat, category)}"
+
+    defp toggle(lv, cat, category),
+      do:
+        lv
+        |> element("#{section(cat, category)} [phx-click='toggle_stock_group']")
+        |> render_click()
+
+    defp option?(lv, value, text),
+      do: has_element?(lv, ~s(#stock-group-select option[value="#{value}"]), text)
+
+    # Two categories (2 + 1 items) and 3 uncategorised items in one catalogue.
+    defp seed_groups! do
+      cat = create_catalogue!()
+      bolts = create_category!(cat, "Grp Bolts")
+      nuts = create_category!(cat, "Grp Nuts")
+
+      %{
+        cat: cat,
+        bolts: bolts,
+        nuts: nuts,
+        bolt_1: stocked_item!(cat, bolts, "Grp Bolt One"),
+        bolt_2: stocked_item!(cat, bolts, "Grp Bolt Two"),
+        nut: stocked_item!(cat, nuts, "Grp Nut"),
+        loose: Enum.map(1..3, &stocked_item!(cat, nil, "Grp Loose #{&1}"))
+      }
+    end
+
+    test "lists All, No category and every category with item counts", %{conn: conn} do
+      g = seed_groups!()
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+
+      assert has_element?(lv, "#stock-group-filter")
+      assert option?(lv, "", "(6)")
+      assert option?(lv, "none", "(3)")
+      assert option?(lv, g.bolts.uuid, "Grp Bolts")
+      assert option?(lv, g.bolts.uuid, "(2)")
+      assert option?(lv, g.nuts.uuid, "(1)")
+      # one catalogue: categories are not wrapped in a per-catalogue optgroup
+      refute has_element?(lv, "#stock-group-select optgroup")
+    end
+
+    test "without a group every category is listed collapsed, with its count and totals", %{
+      conn: conn
+    } do
+      g = seed_groups!()
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+
+      for category <- [g.bolts, g.nuts, nil],
+          do: assert(has_element?(lv, section(g.cat, category)))
+
+      assert has_element?(lv, section(g.cat, g.bolts), "Grp Bolts")
+      assert has_element?(lv, "#{section(g.cat, g.bolts)} .badge", "2")
+      assert has_element?(lv, "#{section(g.cat, g.bolts)} .tabular-nums", "2")
+      assert has_element?(lv, "#{section(g.cat, g.bolts)}.collapse-close")
+
+      for item <- [g.bolt_1, g.bolt_2, g.nut | g.loose], do: refute(row?(lv, item))
+    end
+
+    test "clicking a category header opens and closes it", %{conn: conn} do
+      g = seed_groups!()
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+
+      toggle(lv, g.cat, g.bolts)
+
+      assert has_element?(lv, "#{section(g.cat, g.bolts)}.collapse-open")
+      assert row?(lv, g.bolt_1) and row?(lv, g.bolt_2)
+      refute row?(lv, g.nut)
+
+      toggle(lv, g.cat, g.bolts)
+
+      assert has_element?(lv, "#{section(g.cat, g.bolts)}.collapse-close")
+      refute row?(lv, g.bolt_1)
+    end
+
+    test "the category header is a button carrying aria-expanded and aria-controls", %{
+      conn: conn
+    } do
+      g = seed_groups!()
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+      button = "#{section(g.cat, g.bolts)} button[type=button][phx-click='toggle_stock_group']"
+
+      assert has_element?(lv, "#{button}[aria-expanded=false]:not([disabled])")
+      refute has_element?(lv, "#{section(g.cat, g.bolts)} .collapse-title.cursor-default")
+      refute has_element?(lv, "#{button}[aria-controls]")
+
+      toggle(lv, g.cat, g.bolts)
+
+      content_id = "#{String.replace_prefix(section(g.cat, g.bolts), "#", "")}-content"
+      assert has_element?(lv, "#{button}[aria-expanded=true][aria-controls='#{content_id}']")
+      assert has_element?(lv, "##{content_id}")
+    end
+
+    test "a chosen group is open and its header is not a control", %{conn: conn} do
+      g = seed_groups!()
+      {:ok, lv, _html} = live(login(conn, admin()), path() <> "?group=#{g.bolts.uuid}")
+
+      assert has_element?(
+               lv,
+               "#{section(g.cat, g.bolts)}.collapse-open .collapse-title.cursor-default"
+             )
+
+      assert row?(lv, g.bolt_1)
+      refute has_element?(lv, "#{section(g.cat, g.bolts)} button")
+      refute has_element?(lv, "#{section(g.cat, g.bolts)} [aria-expanded]")
+      refute has_element?(lv, "#{section(g.cat, g.bolts)} [phx-click='toggle_stock_group']")
+    end
+
+    test "the header button covers the whole title", %{conn: conn} do
+      g = seed_groups!()
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+
+      assert has_element?(
+               lv,
+               "#{section(g.cat, g.bolts)} .collapse-title.relative > button.after\\:absolute.after\\:inset-0"
+             )
+    end
+
+    test "a closed category still shows how many of its items are below minimum", %{
+      conn: conn
+    } do
+      g = seed_groups!()
+      {:ok, _} = MinStockSettings.set_min_quantity(g.bolt_1.uuid, "5")
+      {:ok, _} = MinStockSettings.set_min_quantity(g.bolt_2.uuid, "5")
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+
+      assert has_element?(lv, "#{section(g.cat, g.bolts)}.collapse-close")
+      refute row?(lv, g.bolt_1)
+
+      count = "#{section(g.cat, g.bolts)} button .text-error"
+      assert has_element?(lv, "#{count} .hero-exclamation-triangle")
+      assert has_element?(lv, "#{count} .sr-only", "Below minimum stock")
+      # lifted above the button's stretched ::after, so its tooltip stays hoverable
+      assert has_element?(lv, "#{count}.relative.z-10[title]")
+
+      assert lv
+             |> element("#{section(g.cat, g.bolts)}-below-min")
+             |> render()
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.text()
+             |> String.trim() == "2"
+
+      refute has_element?(lv, "#{section(g.cat, g.nuts)} .hero-exclamation-triangle")
+    end
+
+    test "toggling a key that is not a section of the sheet is ignored", %{conn: conn} do
+      g = seed_groups!()
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+
+      render_click(lv, "toggle_stock_group", %{"key" => "no-such-section"})
+
+      assert has_element?(lv, "#{section(g.cat, g.bolts)}.collapse-close")
+      toggle(lv, g.cat, g.bolts)
+      assert has_element?(lv, "#{section(g.cat, g.bolts)}.collapse-open")
+    end
+
+    test "the uncategorised block is a collapsible section too", %{conn: conn} do
+      g = seed_groups!()
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+
+      toggle(lv, g.cat, nil)
+
+      assert Enum.all?(g.loose, &row?(lv, &1))
+      refute row?(lv, g.bolt_1)
+    end
+
+    test "opened sections stay open across re-renders", %{conn: conn} do
+      g = seed_groups!()
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+      toggle(lv, g.cat, g.bolts)
+
+      # Flat and back, a patch through the group picker and back
+      render_click(element(lv, ~s([phx-click="set_stock_view"][phx-value-view="flat"])))
+      render_click(element(lv, ~s([phx-click="set_stock_view"][phx-value-view="grouped"])))
+      assert row?(lv, g.bolt_1)
+
+      lv |> element("#stock-group-filter") |> render_change(%{"group" => g.nuts.uuid})
+      lv |> element("#stock-group-filter") |> render_change(%{"group" => ""})
+
+      assert has_element?(lv, "#{section(g.cat, g.bolts)}.collapse-open")
+      assert row?(lv, g.bolt_1)
+      refute row?(lv, g.nut)
+    end
+
+    test "?group=<category uuid> shows only that category", %{conn: conn} do
+      g = seed_groups!()
+      {:ok, lv, _html} = live(login(conn, admin()), path() <> "?group=#{g.bolts.uuid}")
+
+      assert row?(lv, g.bolt_1)
+      assert row?(lv, g.bolt_2)
+      refute row?(lv, g.nut)
+      refute Enum.any?(g.loose, &row?(lv, &1))
+      assert has_element?(lv, ~s(#stock-group-select option[value="#{g.bolts.uuid}"][selected]))
+
+      # a chosen group is shown open, with no toggle to close it
+      assert has_element?(lv, "#{section(g.cat, g.bolts)}.collapse-open")
+      refute has_element?(lv, "#{section(g.cat, g.bolts)} [phx-click='toggle_stock_group']")
+    end
+
+    test "?group=none shows only uncategorised items", %{conn: conn} do
+      g = seed_groups!()
+      {:ok, lv, _html} = live(login(conn, admin()), path() <> "?group=none")
+
+      assert Enum.all?(g.loose, &row?(lv, &1))
+      refute row?(lv, g.bolt_1)
+      refute row?(lv, g.nut)
+      assert has_element?(lv, ~s(#stock-group-select option[value="none"][selected]))
+    end
+
+    test "an unknown group falls back to showing everything", %{conn: conn} do
+      g = seed_groups!()
+
+      conn = login(conn, admin())
+
+      for bogus <- ["garbage", Ecto.UUID.generate()] do
+        {:ok, lv, _html} = live(conn, path() <> "?group=#{bogus}")
+
+        for category <- [g.bolts, g.nuts, nil],
+            do: assert(has_element?(lv, section(g.cat, category)))
+
+        assert has_element?(lv, "#{section(g.cat, g.bolts)} [phx-click='toggle_stock_group']")
+        assert has_element?(lv, ~s(#stock-group-select option[value=""][selected]))
+      end
+    end
+
+    test "picking a group patches the URL and filters the sheet", %{conn: conn} do
+      g = seed_groups!()
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+
+      lv |> element("#stock-group-filter") |> render_change(%{"group" => g.nuts.uuid})
+
+      assert_patch(lv, path() <> "?group=#{g.nuts.uuid}")
+      assert row?(lv, g.nut)
+      refute row?(lv, g.bolt_1)
+      refute has_element?(lv, section(g.cat, g.bolts))
+
+      lv |> element("#stock-group-filter") |> render_change(%{"group" => ""})
+
+      assert_patch(lv, path())
+      assert has_element?(lv, section(g.cat, g.bolts))
+    end
+
+    test "with several catalogues the categories are grouped under their catalogue", %{
+      conn: conn
+    } do
+      g = seed_groups!()
+      other = create_catalogue!()
+      washers = create_category!(other, "Grp Washers")
+      washer = stocked_item!(other, washers, "Grp Washer")
+
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+
+      assert has_element?(lv, ~s(#stock-group-select optgroup[label="#{g.cat.name}"]))
+      assert has_element?(lv, ~s(#stock-group-select optgroup[label="#{other.name}"]))
+      assert option?(lv, washers.uuid, "(1)")
+      assert option?(lv, "", "(7)")
+
+      lv |> element("#stock-group-filter") |> render_change(%{"group" => washers.uuid})
+
+      assert row?(lv, washer)
+      refute row?(lv, g.nut)
+    end
+
+    test "an item without a catalogue is listed under an Uncategorized optgroup" do
+      shelf = %{uuid: "11111111-1111-1111-1111-111111111111", name: "Shelf A"}
+      bin = %{uuid: "22222222-2222-2222-2222-222222222222", name: "Loose bin"}
+
+      entry = fn catalogue, category ->
+        %{
+          item: %{uuid: Ecto.UUID.generate(), catalogue: catalogue, category: category},
+          quantity: Decimal.new(1),
+          unit_value: nil
+        }
+      end
+
+      html =
+        render_component(&WarehouseBrowser.stock_group_filter/1,
+          stock_items: [entry.(shelf, shelf), entry.(nil, bin)],
+          locale: "en",
+          group: ""
+        )
+
+      doc = LazyHTML.from_fragment(html)
+
+      assert doc |> LazyHTML.query(~s(optgroup[label="Uncategorized"] option)) |> Enum.count() ==
+               1
+
+      assert doc |> LazyHTML.query(~s(optgroup[label="Shelf A"] option)) |> Enum.count() == 1
+    end
+
+    test "counts follow the selected warehouse", %{conn: conn} do
+      [loc_a, loc_b] = setup_warehouses!(["Stock Group A", "Stock Group B"])
+      cat = create_catalogue!()
+      bolts = create_category!(cat, "Grp Bolts")
+      in_a = stocked_item!(cat, bolts, "Grp In A", location_uuid: loc_a.uuid)
+      _in_b = stocked_item!(cat, bolts, "Grp In B", location_uuid: loc_b.uuid)
+      _loose_b = stocked_item!(cat, nil, "Grp Loose B", location_uuid: loc_b.uuid)
+
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+      assert option?(lv, "", "(3)")
+      assert option?(lv, bolts.uuid, "(2)")
+
+      lv
+      |> element("form[phx-change='set_warehouse_scope']")
+      |> render_change(%{"location_uuid" => loc_a.uuid})
+
+      assert option?(lv, "", "(1)")
+      assert option?(lv, bolts.uuid, "(1)")
+      refute has_element?(lv, ~s(#stock-group-select option[value="none"]))
+      assert expand_stock_groups(lv) =~ "Grp In A"
+      assert row?(lv, in_a)
+    end
+
+    test "a group with nothing in the selected warehouse falls back to everything", %{
+      conn: conn
+    } do
+      [loc_a, loc_b] = setup_warehouses!(["Stock Group A", "Stock Group B"])
+      cat = create_catalogue!()
+      bolts = create_category!(cat, "Grp Bolts")
+      nuts = create_category!(cat, "Grp Nuts")
+      bolt = stocked_item!(cat, bolts, "Grp Bolt A", location_uuid: loc_a.uuid)
+      _nut = stocked_item!(cat, nuts, "Grp Nut B", location_uuid: loc_b.uuid)
+
+      {:ok, lv, _html} = live(login(conn, admin()), path() <> "?group=#{nuts.uuid}")
+
+      lv
+      |> element("form[phx-change='set_warehouse_scope']")
+      |> render_change(%{"location_uuid" => loc_a.uuid})
+
+      expand_stock_groups(lv)
+      assert row?(lv, bolt)
+      assert has_element?(lv, ~s(#stock-group-select option[value=""][selected]))
+    end
+
+    test "the group select is a Grouped-view control only", %{conn: conn} do
+      seed_groups!()
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+
+      render_click(element(lv, ~s([phx-click="set_stock_view"][phx-value-view="flat"])))
+
+      refute has_element?(lv, "#stock-group-filter")
     end
   end
 end
