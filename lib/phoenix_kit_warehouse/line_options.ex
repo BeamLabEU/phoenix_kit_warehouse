@@ -9,12 +9,14 @@ defmodule PhoenixKitWarehouse.LineOptions do
   `"label"` are what a person reads and are optional; without them the key and
   the value are shown. A line without options has no `"options"` key.
 
-  A line takes at most 20 options and each text at most 255 characters
-  (code points). Texts are trimmed and control characters removed; a tab or a
-  line break reads as a space.
+  `create_and_post` and the API tools take at most 20 options per line and 255
+  characters (code points) per text, and remove control characters; a tab or a
+  line break becomes a space (`normalize/1`). A draft written directly through
+  the context functions, and a draft filled by an import, store options as
+  given, like their other line fields.
 
-  Keys and values are compared exactly as stored, so `"Size"` and `"size"`
-  are two different choices.
+  Keys and values are compared exactly (after trimming), so `"Size"` and
+  `"size"` are two different choices.
 
   Two lines of one item are different lines when their key/value pairs differ,
   whatever the order of the pairs and their display texts (`line_key/1`).
@@ -42,16 +44,16 @@ defmodule PhoenixKitWarehouse.LineOptions do
   def max_length, do: @max_length
 
   @doc """
-  The options of a value a caller supplies, with string keys and cleaned
-  texts. `nil` and `[]` are no options. `:error` when it is not a list of maps
-  with a non-blank `"key"` and `"value"`, a key is given twice, or it is
-  beyond the limits (see the module doc).
+  The options of a value a caller supplies for posting, with string keys and
+  cleaned texts. `nil` and `[]` are no options. `:error` when it is not a list
+  of maps with a non-blank `"key"` and `"value"`, a key is given twice, or it
+  is beyond the limits (see the module doc).
   """
   @spec normalize(term()) :: {:ok, [option()]} | :error
   def normalize(nil), do: {:ok, []}
 
   def normalize(options) when is_list(options) and length(options) <= @max_options do
-    normalized = Enum.map(options, &normalize_option/1)
+    normalized = Enum.map(options, &normalize_option(&1, fn value -> written_text(value) end))
     keys = for {:ok, option} <- normalized, do: option["key"]
 
     if length(keys) == length(options) and keys == Enum.uniq(keys),
@@ -61,13 +63,14 @@ defmodule PhoenixKitWarehouse.LineOptions do
 
   def normalize(_other), do: :error
 
-  defp normalize_option(%{} = option) when not is_struct(option) do
+  # `text` reads one text of the option: `written_text/1` or `stored_text/1`.
+  defp normalize_option(%{} = option, text) when not is_struct(option) do
     option = Map.new(option, fn {key, value} -> {to_string(key), value} end)
 
-    with {:ok, key} when is_binary(key) <- text_value(option["key"]),
-         {:ok, value} when is_binary(value) <- text_value(option["value"]),
-         {:ok, name} <- text_value(option["name"]),
-         {:ok, label} <- text_value(option["label"]) do
+    with {:ok, key} when is_binary(key) <- text.(option["key"]),
+         {:ok, value} when is_binary(value) <- text.(option["value"]),
+         {:ok, name} <- text.(option["name"]),
+         {:ok, label} <- text.(option["label"]) do
       {:ok,
        %{"key" => key, "value" => value}
        |> put_text("name", name)
@@ -77,17 +80,22 @@ defmodule PhoenixKitWarehouse.LineOptions do
     end
   end
 
-  defp normalize_option(_other), do: :error
+  defp normalize_option(_other, _text), do: :error
 
-  # `{:ok, nil}` for an absent or blank text, `:error` for a non-text or one
-  # that is too long.
-  defp text_value(nil), do: {:ok, nil}
+  # `{:ok, nil}` for an absent or blank text, `:error` for a non-text.
+  defp stored_text(nil), do: {:ok, nil}
+  defp stored_text(value) when is_binary(value), do: {:ok, presence(String.trim(value))}
+  defp stored_text(_other), do: :error
 
-  defp text_value(value) when is_binary(value) do
+  # As `stored_text/1`, cleaned, and `:error` beyond the length limit.
+  defp written_text(value) when is_binary(value) do
     if String.valid?(value), do: limited(clean(value)), else: :error
   end
 
-  defp text_value(_other), do: :error
+  defp written_text(value), do: stored_text(value)
+
+  defp presence(""), do: nil
+  defp presence(text), do: text
 
   # jsonb cannot hold NUL, and no other control character belongs in a label.
   defp clean(value) do
@@ -97,10 +105,8 @@ defmodule PhoenixKitWarehouse.LineOptions do
     |> String.trim()
   end
 
-  defp limited(""), do: {:ok, nil}
-
   defp limited(text) do
-    if length(String.to_charlist(text)) <= @max_length, do: {:ok, text}, else: :error
+    if length(String.to_charlist(text)) <= @max_length, do: {:ok, presence(text)}, else: :error
   end
 
   defp put_text(option, _key, nil), do: option
@@ -108,20 +114,20 @@ defmodule PhoenixKitWarehouse.LineOptions do
 
   @doc """
   The options of a stored line, in their stored order. Anything that is not an
-  option within the limits reads as absent, as does everything past the 20th,
-  so a malformed value never breaks a page.
+  option reads as absent, so a malformed value never breaks a page. The limits
+  and cleaning of `normalize/1` are not applied here: a line's identity is read
+  from what is stored, and cutting any of it would make two lines read as one.
   """
   @spec get(term()) :: [option()]
   def get(%{@key => options}) when is_list(options) do
     options
     |> Enum.flat_map(fn option ->
-      case normalize_option(option) do
+      case normalize_option(option, fn value -> stored_text(value) end) do
         {:ok, normalized} -> [normalized]
         :error -> []
       end
     end)
     |> Enum.uniq_by(& &1["key"])
-    |> Enum.take(@max_options)
   end
 
   def get(_line), do: []

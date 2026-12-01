@@ -80,14 +80,13 @@ defmodule PhoenixKitWarehouse.LineOptionsTest do
       assert LineOptions.normalize([%{"key" => "size", "value" => <<0xFF, 0xFE>>}]) == :error
     end
 
-    test "a stored option beyond the limits reads as absent, and no more than 20 are read" do
+    # The identity of a line is read from what is stored: dropping or cutting
+    # anything there would make two lines read as one.
+    test "stored options are read whole, beyond the limits too" do
       long = String.duplicate("x", 256)
-      stored = [%{"key" => "size", "value" => "m", "label" => long} | options(25)]
+      stored = [%{"key" => "size", "value" => "a\tb", "label" => long} | options(25)]
 
-      read = LineOptions.get(%{"options" => stored})
-
-      assert length(read) == 20
-      refute Enum.any?(read, &(&1["key"] == "size"))
+      assert LineOptions.get(%{"options" => stored}) == stored
     end
   end
 

@@ -184,6 +184,49 @@ defmodule PhoenixKitWarehouse.LinesByOptionsTest do
     end
   end
 
+  describe "a draft written directly with options beyond the limits" do
+    test "keeps both lines of the item when it is posted", %{item: item} do
+      seed!(item, 10)
+      long = String.duplicate("x", 300)
+      sized = fn value -> [%{"key" => "size", "value" => value, "label" => long}] end
+
+      {:ok, draft} =
+        GoodsIssues.create_goods_issue(
+          attrs([
+            line(item, "issued_quantity", "2", sized.("m")),
+            line(item, "issued_quantity", "1", sized.("l"))
+          ])
+        )
+
+      assert {:ok, posted} = GoodsIssues.post_goods_issue(draft, nil)
+
+      assert_quantities(posted.lines, "issued_quantity", ["2", "1"])
+      assert options_of(posted.lines) == [sized.("m"), sized.("l")]
+      assert Decimal.equal?(qty(item), 7)
+    end
+
+    test "keeps lines apart that differ only past the 20th option, or in a tab", %{item: item} do
+      seed!(item, 10)
+      shared = for n <- 10..29, do: %{"key" => "k#{n}", "value" => "v"}
+      many = fn value -> shared ++ [%{"key" => "z", "value" => value}] end
+
+      {:ok, draft} =
+        GoodsIssues.create_goods_issue(
+          attrs([
+            line(item, "issued_quantity", "1", many.("a")),
+            line(item, "issued_quantity", "1", many.("b")),
+            line(item, "issued_quantity", "1", [%{"key" => "note", "value" => "a b"}]),
+            line(item, "issued_quantity", "1", [%{"key" => "note", "value" => "a\tb"}])
+          ])
+        )
+
+      assert {:ok, posted} = GoodsIssues.post_goods_issue(draft, nil)
+
+      assert_quantities(posted.lines, "issued_quantity", ["1", "1", "1", "1"])
+      assert Decimal.equal?(qty(item), 6)
+    end
+  end
+
   describe "an import of supplier orders into a receipt with an item on two lines" do
     test "adds the ordered quantity to the first line of the item only" do
       item = item!(catalogue!())
@@ -453,7 +496,7 @@ defmodule PhoenixKitWarehouse.LinesByOptionsTest do
       assert options_of(rest.lines) == [@l]
     end
 
-    test "an import drops an option beyond the limits and keeps the line", %{item: item} do
+    test "an import copies an option beyond the limits as the source gives it", %{item: item} do
       uuid = Ecto.UUID.generate()
       long = %{"key" => "text", "value" => "t", "label" => String.duplicate("x", 256)}
 
@@ -465,7 +508,7 @@ defmodule PhoenixKitWarehouse.LinesByOptionsTest do
 
       order = import!(%{"type" => "order", "uuid" => uuid})
 
-      assert options_of(order.lines) == [@m]
+      assert options_of(order.lines) == [[long | @m]]
       assert_quantities(order.lines, "required_quantity", ["2"])
     end
 

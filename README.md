@@ -193,8 +193,11 @@ another (a size, a colour):
 ```
 
 `key` and `value` are required and identify the choice; `name` and `label` are
-what the keeper reads. A line takes at most 20 options, each text at most 255
-characters; control characters are removed. See `PhoenixKitWarehouse.LineOptions`.
+what the keeper reads. `create_and_post` and the API tools take at most 20
+options per line and 255 characters per text, and remove control characters. A
+draft written directly through the context functions, or filled by an import,
+stores options as given, like its other line fields. See
+`PhoenixKitWarehouse.LineOptions`.
 
 - Two lines of one item are different lines when their key/value pairs differ;
   the same item with the same options twice is a duplicate. Keys and values are

@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
-- **A document line may carry `"options"`** (size, colour: `key`, `value`, and optional `name`, `label`), so one item can be on several lines that differ in them; the document pages show them under the item, and `receive_stock`, `set_stock` and `issue_stock` accept and answer them. At most 20 per line and 255 characters per text; keys and values are compared exactly. No migration. Stock stays per item and location: the new count sheet and draft hints say so.
+- **A document line may carry `"options"`** (size, colour: `key`, `value`, and optional `name`, `label`), so one item can be on several lines that differ in them; the document pages show them under the item, and `receive_stock`, `set_stock` and `issue_stock` accept and answer them. `create_and_post` and the API take at most 20 per line and 255 characters per text and remove control characters; drafts written directly or filled by an import store them as given. Keys and values are compared exactly. No migration. Stock stays per item and location: the new count sheet and draft hints say so.
 
 ### Changed
 
