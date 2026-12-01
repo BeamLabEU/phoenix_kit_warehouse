@@ -193,10 +193,12 @@ another (a size, a colour):
 ```
 
 `key` and `value` are required and identify the choice; `name` and `label` are
-what the keeper reads. See `PhoenixKitWarehouse.LineOptions`.
+what the keeper reads. A line takes at most 20 options, each text at most 255
+characters; control characters are removed. See `PhoenixKitWarehouse.LineOptions`.
 
 - Two lines of one item are different lines when their key/value pairs differ;
-  the same item with the same options twice is a duplicate.
+  the same item with the same options twice is a duplicate. Keys and values are
+  compared exactly, so `"M"` and `"m"` are two different choices.
 - **Stock is kept per item and location, not per combination.** Every posting
   adds up the lines of an item. A stocktake therefore sets the item to the total
   of its lines, so count every combination held.
@@ -206,7 +208,7 @@ what the keeper reads. See `PhoenixKitWarehouse.LineOptions`.
   or generating from an internal order adds the lines of an item together.
 - What an internal order has had issued is recorded per item, not per
   combination: an import of what is left counts the earlier lines of an item as
-  issued first.
+  issued first. A draft linked to a source shows a note to check its options.
 
 No migration: lines are jsonb, and a line without options behaves as before.
 
@@ -222,7 +224,8 @@ posting) rolls the draft back too, but the number sequence has advanced.
 - Each takes the document attributes and the posting user's UUID.
 - Duplicate lines (the same item with the same options) are refused
   (`{:error, {:duplicate_lines, uuids}}`) rather than merged or dropped. A goods
-  issue reports **every** short item at (`{:error, {:insufficient_stock, [%{item_uuid, requested, available}]}}`).
+  issue reports **every** short item at once
+  (`{:error, {:insufficient_stock, [%{item_uuid, requested, available}]}}`).
 - All three accept an `external_ref`, the document's number in the outside
   system. It is unique per document type among posted, non-deleted documents,
   and a repeat returns `{:ok, :already_posted, existing_document}` without

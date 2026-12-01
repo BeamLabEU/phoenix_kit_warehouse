@@ -133,7 +133,9 @@ defmodule PhoenixKitWarehouse.API.Lines do
         {:ok, options}
 
       :error ->
-        {:error, "options is a list of {key, value} pairs, each key once."}
+        {:error,
+         "options is a list of at most #{LineOptions.max_options()} {key, value} pairs, " <>
+           "each key once, each text at most #{LineOptions.max_length()} characters."}
     end
   end
 

@@ -225,6 +225,16 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
         </div>
       <% else %>
         <% grouped = group_lines(@lines) %>
+        <p
+          :if={@editable and item_on_several_lines?(@lines)}
+          id="count-lines-hint"
+          class="alert alert-warning text-sm mb-2"
+        >
+          {dgettext(
+            "default",
+            "Some items are on several lines. An item's stock becomes the total of its lines, so count each of them."
+          )}
+        </p>
         <div class="flex flex-col gap-2">
           <%= for {catalogue_uuid, catalogue_groups} <- grouped do %>
             <% catalogue_name = resolve_name(@names, catalogue_uuid, nil) %>
@@ -806,6 +816,11 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
   # ---------------------------------------------------------------------------
   # Private helpers
   # ---------------------------------------------------------------------------
+
+  defp item_on_several_lines?(lines) do
+    uuids = Enum.map(lines, & &1["item_uuid"])
+    uuids != Enum.uniq(uuids)
+  end
 
   # Groups lines by catalogue_uuid then category_uuid, preserving original
   # index so events reference the right line.

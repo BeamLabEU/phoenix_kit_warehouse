@@ -10,7 +10,8 @@ defmodule PhoenixKitWarehouse.API.Schemas do
 
   @max_lines 500
   @max_refs 50
-  @max_options 20
+  @max_options PhoenixKitWarehouse.LineOptions.max_options()
+  @max_option_length PhoenixKitWarehouse.LineOptions.max_length()
 
   @doc false
   def max_lines, do: @max_lines
@@ -73,7 +74,12 @@ defmodule PhoenixKitWarehouse.API.Schemas do
   end
 
   defp option_text(description),
-    do: %{"type" => "string", "minLength" => 1, "maxLength" => 255, "description" => description}
+    do: %{
+      "type" => "string",
+      "minLength" => 1,
+      "maxLength" => @max_option_length,
+      "description" => description
+    }
 
   defp options do
     %{

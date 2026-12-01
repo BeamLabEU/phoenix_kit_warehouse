@@ -1222,6 +1222,12 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
                 </div>
               <% end %>
             </div>
+            <LineOptionsText.taken_hint
+              status={@order && @order.status}
+              source_refs={@order && @order.source_refs}
+              source_types={:registered_kinds}
+              lines={@lines}
+            />
             <.internal_order_lines_table
               lines={@lines}
               names={@names}

@@ -9,6 +9,8 @@ defmodule PhoenixKitWarehouse.Web.LineOptionsViewTest do
   alias PhoenixKitWarehouse.GoodsReceipts
   alias PhoenixKitWarehouse.InternalOrders
   alias PhoenixKitWarehouse.Inventories
+  alias PhoenixKitWarehouse.StockLedger
+  alias PhoenixKitWarehouse.Test.FakeOrderSources
   alias PhoenixKitWarehouse.Transfers
 
   @location "00000000-0000-0000-0000-000000000001"
@@ -99,5 +101,118 @@ defmodule PhoenixKitWarehouse.Web.LineOptionsViewTest do
       })
 
     assert_options_shown(conn, "/admin/warehouse/internal-orders/#{doc.uuid}/items")
+  end
+
+  test "option texts are escaped", %{conn: conn} do
+    [line | _] = lines("issued_quantity")
+
+    hostile = %{
+      "key" => "size",
+      "value" => "m",
+      "name" => "<b>Size",
+      "label" => "<script>x</script>"
+    }
+
+    {:ok, doc} =
+      GoodsIssues.create_goods_issue(%{
+        location_uuid: @location,
+        lines: [Map.put(line, "options", [hostile])]
+      })
+
+    {:ok, _view, html} =
+      live(conn, Routes.path("/admin/warehouse/goods-issues/#{doc.uuid}/lines"))
+
+    assert html =~ "&lt;b&gt;Size: &lt;script&gt;x&lt;/script&gt;"
+    refute html =~ "<script>x</script>"
+    refute html =~ "<b>Size"
+  end
+
+  describe "the stocktake count sheet" do
+    defp stocktake_view(conn, lines) do
+      {:ok, doc} = Inventories.create_draft(%{location_uuid: @location, lines: lines})
+      {:ok, view, _html} = live(conn, Routes.path("/admin/warehouse/inventory/#{doc.uuid}/items"))
+      view
+    end
+
+    test "says that the lines of one item add up", %{conn: conn} do
+      view = stocktake_view(conn, lines("counted_quantity"))
+      assert has_element?(view, "#count-lines-hint")
+    end
+
+    test "says nothing when every item is on one line", %{conn: conn} do
+      view = stocktake_view(conn, Enum.take(lines("counted_quantity"), 1))
+      refute has_element?(view, "#count-lines-hint")
+    end
+  end
+
+  describe "a draft linked to a source, with option lines" do
+    defp source_ref(type), do: %{"type" => type, "uuid" => Ecto.UUID.generate()}
+
+    defp plain(lines), do: Enum.map(lines, &Map.delete(&1, "options"))
+
+    defp hint?(conn, path) do
+      {:ok, view, _html} = live(conn, Routes.path(path))
+      has_element?(view, "#options-taken-hint")
+    end
+
+    defp issue_hint?(conn, lines, refs) do
+      {:ok, doc} =
+        GoodsIssues.create_goods_issue(%{
+          location_uuid: @location,
+          lines: lines,
+          source_refs: refs
+        })
+
+      hint?(conn, "/admin/warehouse/goods-issues/#{doc.uuid}/lines")
+    end
+
+    test "a goods issue says that taken quantities are recorded per item", %{conn: conn} do
+      one_line = Enum.take(lines("issued_quantity"), 1)
+
+      assert issue_hint?(conn, one_line, [source_ref("internal_order")])
+      refute issue_hint?(conn, plain(one_line), [source_ref("internal_order")])
+      refute issue_hint?(conn, one_line, [])
+    end
+
+    test "a posted goods issue says nothing", %{conn: conn} do
+      [line | _] = lines("issued_quantity")
+
+      {:ok, _} =
+        StockLedger.upsert_quantity(line["item_uuid"], Decimal.new(5), location_uuid: @location)
+
+      {:ok, doc} =
+        GoodsIssues.create_and_post(
+          %{
+            location_uuid: @location,
+            lines: [line],
+            source_refs: [source_ref("internal_order")]
+          },
+          nil
+        )
+
+      refute hint?(conn, "/admin/warehouse/goods-issues/#{doc.uuid}/lines")
+    end
+
+    test "an internal order says it for a registered source", %{conn: conn} do
+      Application.put_env(:phoenix_kit_warehouse, :source_kinds, [FakeOrderSources.order_kind()])
+      on_exit(fn -> Application.delete_env(:phoenix_kit_warehouse, :source_kinds) end)
+
+      io_hint? = fn lines, refs ->
+        {:ok, doc} =
+          InternalOrders.create_internal_order(%{
+            location_uuid: @location,
+            lines: lines,
+            source_refs: refs
+          })
+
+        hint?(conn, "/admin/warehouse/internal-orders/#{doc.uuid}/items")
+      end
+
+      one_line = Enum.take(lines("required_quantity"), 1)
+
+      assert io_hint?.(one_line, [source_ref("order")])
+      refute io_hint?.(plain(one_line), [source_ref("order")])
+      refute io_hint?.(one_line, [])
+    end
   end
 end

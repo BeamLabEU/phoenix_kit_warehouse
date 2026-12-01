@@ -1098,6 +1098,12 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
                 <span>{dgettext("default", "Lines are read-only on a posted goods issue.")}</span>
               </div>
             <% end %>
+            <LineOptionsText.taken_hint
+              status={@issue && @issue.status}
+              source_refs={@issue && @issue.source_refs}
+              source_types={["internal_order"]}
+              lines={@lines}
+            />
             <.goods_issue_lines_table
               lines={@lines}
               posted?={@read_only?}

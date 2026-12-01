@@ -17,6 +17,7 @@ defmodule PhoenixKitWarehouse.LinesByOptionsTest do
   alias PhoenixKitWarehouse.InternalOrders
   alias PhoenixKitWarehouse.Inventories
   alias PhoenixKitWarehouse.StockLedger
+  alias PhoenixKitWarehouse.SupplierOrders
   alias PhoenixKitWarehouse.Test.FakeOrderSources
   alias PhoenixKitWarehouse.Transfers
   alias PhoenixKitWarehouse.Turnover
@@ -149,6 +150,72 @@ defmodule PhoenixKitWarehouse.LinesByOptionsTest do
 
       assert {:error, {:insufficient_stock, ^item}} = GoodsIssues.post_goods_issue(draft, nil)
       assert Decimal.equal?(qty(item), 2)
+    end
+  end
+
+  describe "option texts a caller must not be able to break a document with" do
+    test "a NUL in a posted document is stripped, not a database error", %{item: item} do
+      seed!(item, 10)
+
+      assert {:ok, issue} =
+               GoodsIssues.create_and_post(
+                 attrs([
+                   line(item, "issued_quantity", "1", [
+                     %{"key" => "size", "value" => "m\u0000", "label" => "M\u0000"}
+                   ])
+                 ]),
+                 nil
+               )
+
+      assert options_of(Repo.get!(GoodsIssue, issue.uuid).lines) == [@m]
+    end
+
+    test "options beyond the limits are refused and nothing is posted", %{item: item} do
+      seed!(item, 10)
+      long = [%{"key" => "size", "value" => String.duplicate("x", 256)}]
+
+      assert {:error, :invalid_lines} =
+               GoodsIssues.create_and_post(
+                 attrs([line(item, "issued_quantity", "1", long)]),
+                 nil
+               )
+
+      assert Decimal.equal?(qty(item), 10)
+    end
+  end
+
+  describe "an import of supplier orders into a receipt with an item on two lines" do
+    test "adds the ordered quantity to the first line of the item only" do
+      item = item!(catalogue!())
+
+      {:ok, supplier} =
+        PhoenixKitCatalogue.Catalogue.create_supplier(%{
+          name: "Supplier #{System.unique_integer([:positive])}",
+          status: "active"
+        })
+
+      {:ok, order} =
+        SupplierOrders.create_supplier_order(%{
+          supplier_uuid: supplier.uuid,
+          location_uuid: @location,
+          lines: [line(item.uuid, "ordered_quantity", "10", nil)]
+        })
+
+      {:ok, order} = SupplierOrders.post_supplier_order(order, nil)
+
+      {:ok, receipt} =
+        GoodsReceipts.create_goods_receipt(
+          attrs([
+            line(item.uuid, "ordered_quantity", "1", @m),
+            line(item.uuid, "ordered_quantity", "2", @l)
+          ])
+        )
+
+      assert {:ok, receipt} =
+               GoodsReceipts.import_from_supplier_orders(receipt, [order.uuid], nil)
+
+      assert options_of(receipt.lines) == [@m, @l]
+      assert_quantities(receipt.lines, "ordered_quantity", ["11", "2"])
     end
   end
 
@@ -358,6 +425,48 @@ defmodule PhoenixKitWarehouse.LinesByOptionsTest do
       assert options_of(issue.lines) == [@l]
       assert_quantities(issue.lines, "issued_quantity", ["1"])
       assert GoodsIssues.overcommitted_internal_orders(issue) == []
+    end
+
+    # What was issued is recorded per item, so the remainder can name the wrong
+    # combination: M is what is left here, and the draft asks for L. The draft's
+    # page carries a hint for exactly this.
+    test "a remainder after a later combination went first asks for that one again",
+         %{ref: ref} do
+      {:ok, order} = InternalOrders.post_internal_order(import!(ref), nil)
+      item = hd(order.lines)["item_uuid"]
+
+      {:ok, _first} =
+        GoodsIssues.create_goods_issue(%{
+          location_uuid: @location,
+          lines: [
+            line(item, "issued_quantity", "1", @m),
+            line(item, "issued_quantity", "1", @l)
+          ],
+          source_refs: [
+            %{"type" => "internal_order", "uuid" => order.uuid, "lines" => %{item => "2"}}
+          ]
+        })
+
+      {:ok, rest} = GoodsIssues.create_goods_issue(%{location_uuid: @location})
+      {:ok, rest} = GoodsIssues.import_from_internal_orders(rest, [order.uuid], nil)
+
+      assert options_of(rest.lines) == [@l]
+    end
+
+    test "an import drops an option beyond the limits and keeps the line", %{item: item} do
+      uuid = Ecto.UUID.generate()
+      long = %{"key" => "text", "value" => "t", "label" => String.duplicate("x", 256)}
+
+      FakeOrderSources.put_order(%{
+        uuid: uuid,
+        label: "Order",
+        lines: [line(item, "required_quantity", "2", [long | @m])]
+      })
+
+      order = import!(%{"type" => "order", "uuid" => uuid})
+
+      assert options_of(order.lines) == [@m]
+      assert_quantities(order.lines, "required_quantity", ["2"])
     end
 
     test "the reservation of an item is its lines together, less what was issued",

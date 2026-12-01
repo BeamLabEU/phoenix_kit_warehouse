@@ -1053,6 +1053,11 @@ msgstr ""
 msgid "Only posted internal orders can create goods issues"
 msgstr ""
 
+#: lib/phoenix_kit_warehouse/web/components/line_options_text.ex:34
+#, elixir-autogen, elixir-format
+msgid "Quantities already taken from the source are recorded per item, not per option. Check the options of these lines against what has already been taken."
+msgstr ""
+
 #: lib/phoenix_kit_warehouse/web/trash_messages.ex:38
 #, elixir-autogen, elixir-format
 msgid "Restored from the trash: %{document}."
@@ -1129,6 +1134,11 @@ msgstr ""
 #: lib/phoenix_kit_warehouse/web/supplier_order_index_live.ex:533
 #, elixir-autogen, elixir-format
 msgid "Restoring..."
+msgstr ""
+
+#: lib/phoenix_kit_warehouse/web/components/warehouse_browser.ex:234
+#, elixir-autogen, elixir-format
+msgid "Some items are on several lines. An item's stock becomes the total of its lines, so count each of them."
 msgstr ""
 
 #: lib/phoenix_kit_warehouse/web/internal_order_index_live.ex:480

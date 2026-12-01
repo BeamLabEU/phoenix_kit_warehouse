@@ -4,8 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Added
+
+- **A document line may carry `"options"`** (size, colour: `key`, `value`, and optional `name`, `label`), so one item can be on several lines that differ in them; the document pages show them under the item, and `receive_stock`, `set_stock` and `issue_stock` accept and answer them. At most 20 per line and 255 characters per text; keys and values are compared exactly. No migration. Stock stays per item and location: the new count sheet and draft hints say so.
+
 ### Changed
 
+- **The lines of one item are added up wherever stock or a quantity per item is worked out.** A stocktake sets an item to the total of its lines. The insufficient-stock error reports one entry per item, with the item's total. Supplier orders stay one line per item.
+- **An item that a source kind gives on several lines is now summed**, with or without options, in the internal order import, reservations, committed quantities and proposed purchase prices. Before, the last line won or each line was netted against the whole committed quantity.
+- **A repeated line is judged by item and options**, not by item, when a document is posted.
 - **No inline event handler is left** (#48), so the module works under a nonce-based Content-Security-Policy (`script-src 'self' 'nonce-…'`). The responsibility select of a stocktake said `onsubmit="return false"`; it now carries `phx-submit={%Phoenix.LiveView.JS{}}`, an empty command with which LiveView cancels a submit and sends nothing. LiveView alone does it, so it works on every supported core; the core requirement is unchanged. `test/phoenix_kit_warehouse/web/csp_inline_tags_test.exs` fails on a new inline handler, or an inline `<script>`/`<style>` without a nonce, in `lib/`.
 
 ## 0.7.0 - 2026-10-27

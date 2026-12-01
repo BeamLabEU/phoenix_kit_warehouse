@@ -42,6 +42,55 @@ defmodule PhoenixKitWarehouse.LineOptionsTest do
     end
   end
 
+  describe "normalize/1 limits" do
+    defp options(count), do: for(n <- 1..count, do: %{"key" => "k#{n}", "value" => "v"})
+
+    test "takes at most 20 options" do
+      assert {:ok, stored} = LineOptions.normalize(options(20))
+      assert length(stored) == 20
+      assert LineOptions.normalize(options(21)) == :error
+    end
+
+    test "takes texts of at most 255 characters, counted after trimming" do
+      long = String.duplicate("ä", 255)
+
+      for field <- ~w(key value name label) do
+        option = Map.put(%{"key" => "size", "value" => "m"}, field, " " <> long <> " ")
+        assert {:ok, [%{^field => ^long}]} = LineOptions.normalize([option])
+
+        assert LineOptions.normalize([Map.put(option, field, long <> "x")]) == :error,
+               "accepted a long #{field}"
+      end
+    end
+
+    test "strips NUL and control characters, keeping words apart at a line break" do
+      assert {:ok, [%{"key" => "size", "value" => "m", "label" => "Extra Large"}]} =
+               LineOptions.normalize([
+                 %{
+                   "key" => "si\u0000ze",
+                   "value" => "\u0007m\u009F",
+                   "label" => "Extra\nLarge\u0000"
+                 }
+               ])
+
+      assert LineOptions.normalize([%{"key" => "\u0000", "value" => "m"}]) == :error
+    end
+
+    test "refuses what is not valid UTF-8" do
+      assert LineOptions.normalize([%{"key" => "size", "value" => <<0xFF, 0xFE>>}]) == :error
+    end
+
+    test "a stored option beyond the limits reads as absent, and no more than 20 are read" do
+      long = String.duplicate("x", 256)
+      stored = [%{"key" => "size", "value" => "m", "label" => long} | options(25)]
+
+      read = LineOptions.get(%{"options" => stored})
+
+      assert length(read) == 20
+      refute Enum.any?(read, &(&1["key"] == "size"))
+    end
+  end
+
   describe "line_key/1" do
     test "is the item and the key/value pairs, whatever their order and labels" do
       a = %{"item_uuid" => "i", "options" => [@size_m, @color_red]}
