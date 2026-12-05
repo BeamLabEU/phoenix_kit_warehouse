@@ -2,7 +2,7 @@ defmodule PhoenixKitWarehouse.Web.Components.SupplierOrderPreview do
   @moduledoc """
   The window of "Generate supplier orders" on a posted internal order: what
   the generation will write, drawn from `SupplierOrders.assemble/2` of the
-  plan and the person's choices (`PhoenixKitWarehouse.Web.SupplierOrderPreview`).
+  plan and the person's choices (the `Web.SupplierOrderPreview` module).
 
   Three blocks in one form (`phx-change="preview_change"`,
   `phx-submit="preview_confirm"`): the supplier groups (a new order, or the

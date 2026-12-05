@@ -4,7 +4,8 @@ defmodule PhoenixKitWarehouse.MediaReorganizer do
 
   Implements core's `PhoenixKit.Modules.Storage.Reorganizer.Source`. The
   engine only calls `plan/2` and validates the plain maps it returns; see
-  `PhoenixKitWarehouse.media_reorganizer/0` for the registration side.
+  `c:PhoenixKit.Module.media_reorganizer/0`, which `PhoenixKitWarehouse`
+  implements, for the registration side.
 
   Covers all six warehouse documents — `GoodsIssue`, `GoodsReceipt`,
   `InventoryDocument`, `SupplierOrder`, `InternalOrder`, `Transfer` — plus
@@ -99,7 +100,7 @@ defmodule PhoenixKitWarehouse.MediaReorganizer do
       hook-failure-becomes-root fallback is right for a fresh upload but
       wrong here, see R2 above), and no separate folder-*name* hook — the
       desired name is always the deterministic `"<prefix>-<number-or-uuid>"`
-      pattern (`PhoenixKitWarehouse.StorageFolders.folder_name/3`);
+      pattern (`folder_name/3` of `StorageFolders`);
     * no pointer column on `InternalOrder` — its `after_move` is always
       `nil`, and its current folder is found by name only, never by
       pointer;

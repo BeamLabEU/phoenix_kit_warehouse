@@ -2,8 +2,9 @@ defmodule PhoenixKitWarehouse.API do
   @moduledoc """
   The admin API tools of the warehouse module.
 
-  `PhoenixKitWarehouse.api_tools/0` returns `tools/0` to core, which collects
-  the tools of every **enabled** module (`PhoenixKit.ModuleRegistry.all_api_tools/0`),
+  `PhoenixKitWarehouse` returns `tools/0` to core
+  (`c:PhoenixKit.Module.api_tools/0`), which collects the tools of every
+  **enabled** module (`PhoenixKit.ModuleRegistry.all_api_tools/0`),
   checks the caller's rights, validates the input against the schema, and calls
   the handler as `handler.(input, ctx)`.
 
@@ -55,7 +56,7 @@ defmodule PhoenixKitWarehouse.API do
                           "that you state) " <> @retry_conflict_tail
 
   @doc """
-  The tools for `PhoenixKitWarehouse.api_tools/0`: the two read tools and the
+  The tools for `c:PhoenixKit.Module.api_tools/0`: the two read tools and the
   three write tools. Core holds a dangerous call for confirmation, which the
   write tools depend on.
   """

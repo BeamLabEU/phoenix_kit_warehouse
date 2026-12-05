@@ -150,7 +150,7 @@ defmodule PhoenixKitWarehouse do
 
   @doc """
   The manifest of this module's tables, for `mix phoenix_kit.repair` and
-  `mix phoenix_kit.doctor`; see `PhoenixKitWarehouse.ExpectedSchema`.
+  `mix phoenix_kit.doctor`; see the generated `ExpectedSchema` module.
   """
   @impl PhoenixKit.Module
   def expected_schema, do: PhoenixKitWarehouse.ExpectedSchema
