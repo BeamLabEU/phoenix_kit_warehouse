@@ -7,8 +7,8 @@ Commits `8598605`, `bc7e432`.
 
 ### NITPICK: the CHANGELOG said "the core requirement is unchanged" — fixed
 
-True of the PR, but the release also raises the core floor to 3.5.0
-(`7c3e138`), so the phrase would mislead in the 0.8.0 notes. Removed; the
+True of the PR, but the release also raises the core floor
+(to 3.10.0), so the phrase would mislead in the 0.8.0 notes. Removed; the
 floor raise has its own ⚠️ entry.
 
 ## Checked and found sound

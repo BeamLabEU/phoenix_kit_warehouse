@@ -163,8 +163,7 @@ defmodule PhoenixKitWarehouse do
 
   # The `InvEnterBlur` hook of the inline fields. Only admin pages mount it, so
   # the bundle rides in core's admin bundle; `hooks:` must name every hook the
-  # file exports. A core that has no admin bundle ignores `scope:`/`hooks:` and
-  # loads the file with the public module bundles.
+  # file exports.
   @impl PhoenixKit.Module
   def js_sources do
     [

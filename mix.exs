@@ -88,10 +88,11 @@ defmodule PhoenixKitWarehouse.MixProject do
 
   defp deps do
     [
-      # Floor 3.5.0, ceiling open through every core 3.x. Compound form, never
-      # a three-segment `~>`, which would pin a single core minor (see
+      # Floor 3.10.0, the core this is built and tested against; ceiling open
+      # through every core 3.x. Compound form, never a three-segment `~>`,
+      # which would pin a single core minor (see
       # test/core_pin_conformance_test.exs).
-      pk_dep(:phoenix_kit, ">= 3.5.0 and < 4.0.0"),
+      pk_dep(:phoenix_kit, ">= 3.10.0 and < 4.0.0"),
       # mdex_native (pulled in transitively through phoenix_kit's mdex dep)
       # builds from source when MDEX_NATIVE_BUILD=1 is set in the
       # environment; that path requires rustler itself, not just

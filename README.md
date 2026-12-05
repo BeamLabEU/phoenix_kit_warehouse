@@ -432,8 +432,10 @@ photo inventory; without the ai module switched on there is simply no button). A
 Add to your host app's `mix.exs`:
 
 ```elixir
-{:phoenix_kit_warehouse, "~> 0.3"}
+{:phoenix_kit_warehouse, "~> 0.8"}
 ```
+
+It requires `phoenix_kit` `>= 3.10.0 and < 4.0.0`.
 
 Then fetch deps, apply the module's tables, and enable it in
 **Admin → Modules**:

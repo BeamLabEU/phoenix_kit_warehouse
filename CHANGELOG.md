@@ -18,7 +18,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
-- ⚠️ **Core floor raised to 3.5.0** (`>= 3.5.0 and < 4.0.0`, was `>= 2.65.0`), the minimum core of the PhoenixKit ecosystem. The feature detection that only older cores needed is gone: `media_reorganizer/0` and `api_tools/0` carry `@impl PhoenixKit.Module`, `MediaReorganizer` declares core's `Reorganizer.Source` behaviour, and the three API write tools are always offered (core holds a dangerous call for confirmation). No migration.
+- ⚠️ **Core floor raised to 3.10.0** (`>= 3.10.0 and < 4.0.0`, was `>= 2.65.0`), the core this release is built and tested against; a host on an older core keeps 0.7.0. The feature detection that only older cores needed is gone: `media_reorganizer/0` and `api_tools/0` carry `@impl PhoenixKit.Module`, `MediaReorganizer` declares core's `Reorganizer.Source` behaviour, and the three API write tools are always offered (core holds a dangerous call for confirmation). No migration.
 - **The lines of one item are added up wherever stock or a quantity per item is worked out.** A stocktake sets an item to the total of its lines. The insufficient-stock error reports one entry per item, with the item's total. Supplier orders stay one line per item.
 - **An item that a source kind gives on several lines is now summed**, with or without options, in the internal order import, reservations, committed quantities and proposed purchase prices. Before, the last line won or each line was netted against the whole committed quantity.
 - **A repeated line is judged by item and options**, not by item, when a document is posted.

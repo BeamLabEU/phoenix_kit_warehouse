@@ -58,8 +58,8 @@ issue → posted, both lines and the whole quantity).
 
 ### IMPROVEMENT - MEDIUM: the Unreleased CHANGELOG missed three host-visible changes — fixed
 
-- The core floor raise to `>= 3.5.0` (`7c3e138`) — a host on core 2.65–3.4
-  can no longer resolve the package — had no entry, and the #48/#49 entries
+- The core floor raise (`7c3e138`, then to 3.10.0 below) — a host on an
+  older core can no longer resolve the package — had no entry, and the #48/#49 entries
   even said "the core requirement is unchanged". Added a ⚠️ Changed entry and
   removed the contradicting phrases.
 - #50 (group picker, collapsible categories) had no entry. Added.
@@ -72,8 +72,17 @@ issue → posted, both lines and the whole quantity).
 - `CostProposals` moduledoc had an unwrapped 130-column line after
   `cecc88c`; rewrapped and reworded.
 - AGENTS.md's CSP section said "the published core has no
-  `PhoenixKitWeb.CSP`"; core 3.10.0 ships it. Reworded to the real
-  constraint: the 3.5.0 floor has neither it nor the `data-pk-*` listeners.
+  `PhoenixKitWeb.CSP`"; core 3.10.0 ships it.
+
+### Decision: core floor raised to 3.10.0 for the release
+
+At the maintainer's request the floor went from `>= 3.5.0` (`7c3e138`) to
+`>= 3.10.0 and < 4.0.0`, the core the lock and the whole suite use. Nothing in
+`lib/` worked around a pre-3.10 core, so the change is the pin, the
+conformance test's admit/reject lists, the `js_sources/0` comment (no
+"core without an admin bundle" case left), AGENTS.md's CSP section (call
+`PhoenixKitWeb.CSP.nonce/1` directly; `data-pk-*` exists), README's
+install snippet (also stale at `~> 0.3`, now `~> 0.8`) and the CHANGELOG.
 
 ## Checked and found sound
 
@@ -91,10 +100,7 @@ issue → posted, both lines and the whole quantity).
   category; an item has one category, so the stock is counted once.
 - **Core floor cleanup (`7c3e138`).** `@impl`/`@behaviour` now declared for
   callbacks the floor ships; `API.tools/0` no longer feature-detects the
-  confirmation flow, which every 3.5+ core has. `js_sources/0`'s
-  `scope:`/`hooks:` keys are ignored by a core without the admin bundle
-  (3.5.x), which then loads the file with the public bundles, as the comment
-  says.
+  confirmation flow, which every supported core has.
 - **db_connection advisory (#52).** Lock-only; `mix hex.audit` clean.
 
 ## On record
