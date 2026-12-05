@@ -2,23 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.8.0 - 2026-12-05
 
 ### Fixed
 
-- **The `InvEnterBlur` hook exists** (#49): twenty inline fields named it, nothing defined it, so LiveView logged an unknown hook for each. It ships in the package's first JavaScript bundle, `priv/static/assets/phoenix_kit_warehouse.js`, declared by `js_sources/0`; the core requirement is unchanged. **The host needs** the `:phoenix_kit_js_sources` compiler and the `phoenix_kit_modules.js` script tag in its root layout (`mix phoenix_kit.update` sets up both).
+- **The `InvEnterBlur` hook exists** (#49): twenty inline fields named it, nothing defined it, so LiveView logged an unknown hook for each. It ships in the package's first JavaScript bundle, `priv/static/assets/phoenix_kit_warehouse.js`, declared by `js_sources/0`. **The host needs** the `:phoenix_kit_js_sources` compiler and the `phoenix_kit_modules.js` script tag in its root layout (`mix phoenix_kit.update` sets up both).
 - **Enter in those fields now commits by leaving the field**, instead of submitting the form: a changed value is sent once, and an untouched field sends nothing. So Enter on an untouched stocktake count, seeded from stock or counted from a photo, no longer marks it as counted by hand, and Enter on an untouched sum no longer recomputes the unit price from the rounded sum on screen. Typing a value still does both.
+- **The audited previous quantity of a posted receipt, goods issue or transfer is exact under concurrent postings.** It used to be the stock read at the start of the posting, so another document that moved the same stock in between left a wrong `previous_quantity` (or `previous_source_quantity` / `previous_destination_quantity` / `reversed_source_quantity`) on the line. It now comes from the result of the stock write itself.
+- **A receipt line with nothing received no longer proposes its price** for the catalogue: the posting skips such a line, so the price never reached the stock.
 
 ### Added
 
-- **A document line may carry `"options"`** (size, colour: `key`, `value`, and optional `name`, `label`), so one item can be on several lines that differ in them; the document pages show them under the item, and `receive_stock`, `set_stock` and `issue_stock` accept and answer them. `create_and_post` and the API take at most 20 per line and 255 characters per text and remove control characters; drafts written directly or filled by an import store them as given. Keys and values are compared exactly. No migration. Stock stays per item and location: the new count sheet and draft hints say so.
+- **The Grouped stock view has a group picker and collapsible categories** (#50). The picker next to the view toggle narrows the sheet to one category, or to the items without one (the choice is in the `?group=` URL; an unknown value shows everything). Each category is a section that starts closed and opens from its header (a real button, so the keyboard works). The header shows the item count, the quantity and value totals, and, with their count, the items below their minimum stock, so a closed category still shows them.
+- **A document line may carry `"options"`** (size, colour: `key`, `value`, and optional `name`, `label`), so one item can be on several lines that differ in them; the document pages show them under the item, and `receive_stock`, `set_stock` and `issue_stock` accept and answer them. `create_and_post` and the API take at most 20 per line and 255 characters per text and remove control characters; drafts written directly or filled by an import store them as given (a number there reads as its text, and an entry that cannot be read is not shown but still tells its line apart, so posting never takes two such lines for one). Keys and values are compared exactly. No migration. Stock stays per item and location: the new count sheet and draft hints say so.
 
 ### Changed
 
+- ⚠️ **Core floor raised to 3.5.0** (`>= 3.5.0 and < 4.0.0`, was `>= 2.65.0`), the minimum core of the PhoenixKit ecosystem. The feature detection that only older cores needed is gone: `media_reorganizer/0` and `api_tools/0` carry `@impl PhoenixKit.Module`, `MediaReorganizer` declares core's `Reorganizer.Source` behaviour, and the three API write tools are always offered (core holds a dangerous call for confirmation). No migration.
 - **The lines of one item are added up wherever stock or a quantity per item is worked out.** A stocktake sets an item to the total of its lines. The insufficient-stock error reports one entry per item, with the item's total. Supplier orders stay one line per item.
 - **An item that a source kind gives on several lines is now summed**, with or without options, in the internal order import, reservations, committed quantities and proposed purchase prices. Before, the last line won or each line was netted against the whole committed quantity.
 - **A repeated line is judged by item and options**, not by item, when a document is posted.
-- **No inline event handler is left** (#48), so the module works under a nonce-based Content-Security-Policy (`script-src 'self' 'nonce-…'`). The responsibility select of a stocktake said `onsubmit="return false"`; it now carries `phx-submit={%Phoenix.LiveView.JS{}}`, an empty command with which LiveView cancels a submit and sends nothing. LiveView alone does it, so it works on every supported core; the core requirement is unchanged. `test/phoenix_kit_warehouse/web/csp_inline_tags_test.exs` fails on a new inline handler, or an inline `<script>`/`<style>` without a nonce, in `lib/`.
+- **No inline event handler is left** (#48), so the module works under a nonce-based Content-Security-Policy (`script-src 'self' 'nonce-…'`). The responsibility select of a stocktake said `onsubmit="return false"`; it now carries `phx-submit={%Phoenix.LiveView.JS{}}`, an empty command with which LiveView cancels a submit and sends nothing. LiveView alone does it, so it needs nothing from core. `test/phoenix_kit_warehouse/web/csp_inline_tags_test.exs` fails on a new inline handler, or an inline `<script>`/`<style>` without a nonce, in `lib/`.
 
 ## 0.7.0 - 2026-10-27
 
