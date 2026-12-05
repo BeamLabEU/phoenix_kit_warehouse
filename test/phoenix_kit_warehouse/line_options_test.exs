@@ -119,9 +119,45 @@ defmodule PhoenixKitWarehouse.LineOptionsTest do
       assert LineOptions.get(%{"options" => "junk"}) == []
       assert LineOptions.get(%{"options" => [%{"key" => "size"}, @size_m]}) == [@size_m]
     end
+
+    # Posting keeps the first line of each line key: an unreadable entry that
+    # read as nothing would make two different lines one, and lose the second.
+    test "an unreadable stored entry still tells two lines apart" do
+      key = fn options -> LineOptions.line_key(%{"item_uuid" => "i", "options" => options}) end
+
+      refute key.([%{"key" => "size"}]) == key.([%{"key" => "colour"}])
+      refute key.([%{"key" => "size"}]) == key.(nil)
+      refute key.("junk") == key.("other junk")
+      assert key.([%{"key" => "size"}, @size_m]) == key.([@size_m, %{"key" => "size"}])
+    end
+
+    test "a number stored by an import reads as its text; a caller still writes texts" do
+      stored = %{"item_uuid" => "i", "options" => [%{"key" => "size", "value" => 42}]}
+
+      assert LineOptions.get(stored) == [%{"key" => "size", "value" => "42"}]
+      assert LineOptions.text(stored) == "Size: 42"
+
+      assert LineOptions.line_key(stored) ==
+               LineOptions.line_key(%{
+                 "item_uuid" => "i",
+                 "options" => [%{"key" => "size", "value" => "42"}]
+               })
+
+      assert LineOptions.normalize([%{"key" => "size", "value" => 42}]) == :error
+    end
   end
 
   describe "put/2 and text/1" do
+    test "carry copies the stored options as they are, so the identity carries over" do
+      source = %{"item_uuid" => "i", "options" => [%{"key" => "size", "value" => %{"eu" => 42}}]}
+      carried = LineOptions.carry(%{"item_uuid" => "i"}, source)
+
+      assert carried["options"] == source["options"]
+      assert LineOptions.line_key(carried) == LineOptions.line_key(source)
+      assert LineOptions.carry(%{"options" => [@size_m]}, %{"options" => []}) == %{}
+      assert LineOptions.carry(%{"options" => [@size_m]}, %{}) == %{}
+    end
+
     test "put removes the key when there are no options" do
       assert LineOptions.put(%{"options" => [@size_m]}, []) == %{}
       assert LineOptions.put(%{}, [@size_m]) == %{"options" => [@size_m]}

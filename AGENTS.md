@@ -199,9 +199,9 @@ PHOENIX_KIT_PATH=../phoenix_kit mix test
 
 The package has to work on a host whose policy allows inline code by nonce only
 (`script-src 'self' 'nonce-…'`; core's `guides/content-security-policy.md`), and
-on the published core, which has no `PhoenixKitWeb.CSP` and no `data-pk-*`
-listeners. The package renders no inline `<script>` or `<style>`. Its only
-JavaScript is the hand-written bundle
+on every core the pin admits: the floor, 3.5.0, has no `PhoenixKitWeb.CSP` and no
+`data-pk-*` listeners (3.10.0 has both). The package renders no inline `<script>`
+or `<style>`. Its only JavaScript is the hand-written bundle
 `priv/static/assets/phoenix_kit_warehouse.js`, declared by `js_sources/0`
 (`scope: :admin`).
 
@@ -217,7 +217,7 @@ JavaScript is the hand-written bundle
   saves on `phx-change` and must never be submitted takes
   `phx-submit={%Phoenix.LiveView.JS{}}` (LiveView cancels the submit and sends
   nothing), as `responsibility_field/1` does. Not core's `data-pk-no-submit`:
-  the published core does not handle it.
+  the core floor does not handle it.
 - **An inline `<style>`/`<script>`, should one be needed, carries the host's
   nonce** through a helper that feature-detects `PhoenixKitWeb.CSP.nonce/1`
   (`Code.ensure_loaded?/1` + `function_exported?/3` + `apply/3`; see

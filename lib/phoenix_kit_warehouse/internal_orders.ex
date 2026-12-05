@@ -506,9 +506,7 @@ defmodule PhoenixKitWarehouse.InternalOrders do
           raw_lines
           |> LineOptions.outstanding("required_quantity", source_committed)
           |> Enum.map(fn {line, remaining} ->
-            line
-            |> LineOptions.carry(line)
-            |> Map.put("required_quantity", StockLedger.format_quantity(remaining))
+            Map.put(line, "required_quantity", StockLedger.format_quantity(remaining))
           end)
 
         {ref, clamped_lines}

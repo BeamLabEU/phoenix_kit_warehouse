@@ -13,7 +13,9 @@ defmodule PhoenixKitWarehouse.LineOptions do
   characters (code points) per text, and remove control characters; a tab or a
   line break becomes a space (`normalize/1`). A draft written directly through
   the context functions, and a draft filled by an import, store options as
-  given, like their other line fields.
+  given, like their other line fields; a number stored there reads as its
+  text, and an entry that cannot be read is not shown but still tells its line
+  apart from another (`identity/1`).
 
   Keys and values are compared exactly (after trimming), so `"Size"` and
   `"size"` are two different choices.
@@ -80,17 +82,23 @@ defmodule PhoenixKitWarehouse.LineOptions do
 
   defp normalize_option(_other, _text), do: :error
 
-  # `{:ok, nil}` for an absent or blank text, `:error` for a non-text.
+  # `{:ok, nil}` for an absent or blank text, `:error` for anything else that
+  # is not a text. A number reads as its text: an import stores options as its
+  # source gives them, and a size of `42` is still a size.
   defp stored_text(nil), do: {:ok, nil}
   defp stored_text(value) when is_binary(value), do: {:ok, presence(String.trim(value))}
+  defp stored_text(value) when is_integer(value) or is_float(value), do: {:ok, to_string(value)}
   defp stored_text(_other), do: :error
 
-  # As `stored_text/1`, cleaned, and `:error` beyond the length limit.
+  # A text a caller writes: cleaned, and `:error` beyond the length limit or
+  # when it is not a text (numbers included: the API takes strings).
+  defp written_text(nil), do: {:ok, nil}
+
   defp written_text(value) when is_binary(value) do
     if String.valid?(value), do: limited(clean(value)), else: :error
   end
 
-  defp written_text(value), do: stored_text(value)
+  defp written_text(_other), do: :error
 
   defp presence(""), do: nil
   defp presence(text), do: text
@@ -135,19 +143,46 @@ defmodule PhoenixKitWarehouse.LineOptions do
   def put(line, []), do: Map.delete(line, @key)
   def put(line, options), do: Map.put(line, @key, options)
 
-  @doc "Copies the options of `source` into `line`."
+  @doc """
+  Copies the options of `source` into `line` as they are stored, so the new
+  line keeps the identity of its source (`identity/1`), entries `get/1` cannot
+  read included. A source without options leaves `line` without the key.
+  """
   @spec carry(map(), map()) :: map()
-  def carry(line, source), do: put(line, get(source))
+  def carry(line, %{@key => options}) when options not in [nil, []],
+    do: Map.put(line, @key, options)
 
-  @doc "The `{key, value}` pairs of a line's options, sorted."
-  @spec identity(map()) :: [{String.t(), String.t()}]
-  def identity(line), do: line |> get() |> Enum.map(&{&1["key"], &1["value"]}) |> Enum.sort()
+  def carry(line, _source), do: Map.delete(line, @key)
+
+  @doc """
+  The `{key, value}` pairs of a line's options, sorted. A stored entry that
+  `get/1` cannot read (a draft or an import stores options as given) is kept
+  in the identity as `{:unreadable, entry}` rather than dropped: two lines
+  that differ only in such entries must stay two lines, or posting, which
+  keeps the first of each identity, would silently lose the second.
+  """
+  @spec identity(map()) :: [{String.t(), String.t()} | {:unreadable, term()}]
+  def identity(%{@key => options}) when is_list(options) do
+    options
+    |> Enum.map(fn option ->
+      case normalize_option(option, fn value -> stored_text(value) end) do
+        {:ok, normalized} -> {normalized["key"], normalized["value"]}
+        :error -> {:unreadable, option}
+      end
+    end)
+    |> Enum.uniq()
+    |> Enum.sort()
+  end
+
+  def identity(%{@key => nil}), do: []
+  def identity(%{@key => other}), do: [{:unreadable, other}]
+  def identity(_line), do: []
 
   @doc """
   What makes a line of a document: its item and its options. Two lines with
   the same key are the same line twice.
   """
-  @spec line_key(map()) :: {term(), [{String.t(), String.t()}]}
+  @spec line_key(map()) :: {term(), [{String.t(), String.t()} | {:unreadable, term()}]}
   def line_key(line), do: {line["item_uuid"], identity(line)}
 
   @doc ~S|The options of a line as a person reads them ("Size: M, Color: Red"), or `nil`.|

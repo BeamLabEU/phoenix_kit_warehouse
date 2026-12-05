@@ -36,9 +36,11 @@ defmodule PhoenixKitWarehouse.CostProposals do
     Called once per eligible line. Return `nil` to skip a pair (no junction row).
 
   A line is eligible when both `item_uuid` and a numeric `unit_value` are
-  present. A receipt line with zero received quantity is skipped. `unit_value` may be a `Decimal`, string, integer, or float. An item
-  on several eligible lines (different options) gives one proposal, at the
-  price of the last of them: the one the posting left on the stock row.
+  present, and, on a receipt line, a received quantity other than zero (the
+  posting skips such a line, so its price never reaches the stock row).
+  `unit_value` may be a `Decimal`, string, integer, or float. An item on
+  several eligible lines (different options) gives one proposal, at the price
+  of the last of them: the one the posting left on the stock row.
 
   A proposal is generated when the resolver returns a non-nil info struct
   **and** `Decimal.compare(unit_value, info.unit_cost || 0) != :eq`.

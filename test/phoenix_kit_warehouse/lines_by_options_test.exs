@@ -227,6 +227,29 @@ defmodule PhoenixKitWarehouse.LinesByOptionsTest do
     end
   end
 
+  describe "a draft written directly with options that cannot be read" do
+    test "keeps both lines of the item when it is posted", %{item: item} do
+      seed!(item, 10)
+      numeric = fn value -> [%{"key" => "size", "value" => value}] end
+      unreadable = fn value -> [%{"key" => "size", "value" => %{"eu" => value}}] end
+
+      {:ok, draft} =
+        GoodsIssues.create_goods_issue(
+          attrs([
+            line(item, "issued_quantity", "2", numeric.(42)),
+            line(item, "issued_quantity", "1", numeric.(43)),
+            line(item, "issued_quantity", "1", unreadable.(44)),
+            line(item, "issued_quantity", "1", unreadable.(45))
+          ])
+        )
+
+      assert {:ok, posted} = GoodsIssues.post_goods_issue(draft, nil)
+
+      assert_quantities(posted.lines, "issued_quantity", ["2", "1", "1", "1"])
+      assert Decimal.equal?(qty(item), 5)
+    end
+  end
+
   describe "an import of supplier orders into a receipt with an item on two lines" do
     test "adds the ordered quantity to the first line of the item only" do
       item = item!(catalogue!())
@@ -511,6 +534,37 @@ defmodule PhoenixKitWarehouse.LinesByOptionsTest do
 
       assert options_of(order.lines) == [[long | @m]]
       assert_quantities(order.lines, "required_quantity", ["2"])
+    end
+
+    # A host's source may give options this module cannot read (here a value
+    # that is a map). They are carried as given, so the two lines stay two
+    # lines through the internal order and the goods issue, and both post.
+    test "options a source gives in a shape that cannot be read survive to posting",
+         %{item: item} do
+      uuid = Ecto.UUID.generate()
+      eu = fn size -> [%{"key" => "size", "value" => %{"eu" => size}}] end
+
+      FakeOrderSources.put_order(%{
+        uuid: uuid,
+        label: "Order",
+        lines: [
+          line(item, "required_quantity", "2", eu.(42)),
+          line(item, "required_quantity", "1", eu.(43))
+        ]
+      })
+
+      {:ok, order} =
+        InternalOrders.post_internal_order(import!(%{"type" => "order", "uuid" => uuid}), nil)
+
+      assert_quantities(order.lines, "required_quantity", ["2", "1"])
+
+      {:ok, issue} = GoodsIssues.create_from_internal_order(order, nil)
+      assert options_of(issue.lines) == [eu.(42), eu.(43)]
+
+      seed!(item, 10)
+      assert {:ok, posted} = GoodsIssues.post_goods_issue(issue, nil)
+      assert_quantities(posted.lines, "issued_quantity", ["2", "1"])
+      assert Decimal.equal?(qty(item), 7)
     end
 
     test "the reservation of an item is its lines together, less what was issued",
