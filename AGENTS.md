@@ -199,7 +199,7 @@ PHOENIX_KIT_PATH=../phoenix_kit mix test
 
 The package has to work on a host whose policy allows inline code by nonce only
 (`script-src 'self' 'nonce-…'`; core's `guides/content-security-policy.md`).
-The core floor, 3.10.0, has `PhoenixKitWeb.CSP` and the `data-pk-*` listeners.
+The core floor, 3.13.0, has `PhoenixKitWeb.CSP` and the `data-pk-*` listeners.
 The package renders no inline `<script>` or `<style>`. Its only JavaScript is the hand-written bundle
 `priv/static/assets/phoenix_kit_warehouse.js`, declared by `js_sources/0`
 (`scope: :admin`).

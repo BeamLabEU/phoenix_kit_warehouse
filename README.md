@@ -435,7 +435,7 @@ Add to your host app's `mix.exs`:
 {:phoenix_kit_warehouse, "~> 0.8"}
 ```
 
-It requires `phoenix_kit` `>= 3.10.0 and < 4.0.0`.
+It requires `phoenix_kit` `>= 3.13.0 and < 4.0.0`.
 
 Then fetch deps, apply the module's tables, and enable it in
 **Admin → Modules**:
