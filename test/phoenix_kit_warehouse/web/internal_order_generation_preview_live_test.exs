@@ -183,7 +183,7 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderGenerationPreviewLiveTest do
 
   defp snapshot, do: Enum.map(all_orders(), &{&1.uuid, &1.lines, &1.source_refs, &1.updated_at})
 
-  defp json(term), do: term |> Jason.encode!() |> Jason.decode!()
+  defp json(term), do: term |> JSON.encode!() |> JSON.decode!()
 
   defp quantities(lines) do
     Map.new(lines, fn line ->

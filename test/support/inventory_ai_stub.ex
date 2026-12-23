@@ -24,7 +24,7 @@ defmodule PhoenixKitWarehouse.Test.InventoryAIStub do
   end
 
   @doc "The model answers `json`, encoded the way a model writes it."
-  def answer(json), do: respond(200, completion(Jason.encode!(json)))
+  def answer(json), do: respond(200, completion(JSON.encode!(json)))
 
   @doc "The model answers `text` as its message."
   def answer_text(text), do: respond(200, completion(text))
@@ -53,7 +53,7 @@ defmodule PhoenixKitWarehouse.Test.InventoryAIStub do
 
       conn
       |> Plug.Conn.put_status(200)
-      |> Req.Test.json(completion(Jason.encode!(json)))
+      |> Req.Test.json(completion(JSON.encode!(json)))
     end)
   end
 
@@ -82,6 +82,6 @@ defmodule PhoenixKitWarehouse.Test.InventoryAIStub do
 
   defp request_body(conn) do
     {:ok, raw, _conn} = Plug.Conn.read_body(conn, length: 100_000_000)
-    Jason.decode!(raw)
+    JSON.decode!(raw)
   end
 end

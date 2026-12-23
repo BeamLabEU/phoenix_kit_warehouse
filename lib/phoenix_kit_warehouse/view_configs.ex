@@ -30,7 +30,7 @@ defmodule PhoenixKitWarehouse.ViewConfigs do
         %{}
 
       json when is_binary(json) ->
-        case Jason.decode(json) do
+        case JSON.decode(json) do
           {:ok, map} when is_map(map) -> map
           _ -> %{}
         end
@@ -47,7 +47,7 @@ defmodule PhoenixKitWarehouse.ViewConfigs do
       when is_binary(user_uuid) and is_binary(scope) and is_map(partial) do
     merged = Map.merge(get_view_config(user_uuid, scope), partial)
 
-    case Settings.update_setting(setting_key(user_uuid, scope), Jason.encode!(merged)) do
+    case Settings.update_setting(setting_key(user_uuid, scope), JSON.encode!(merged)) do
       {:ok, _setting} -> {:ok, merged}
       {:error, changeset} -> {:error, changeset}
     end

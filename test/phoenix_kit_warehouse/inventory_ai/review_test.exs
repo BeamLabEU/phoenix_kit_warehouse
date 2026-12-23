@@ -49,7 +49,7 @@ defmodule PhoenixKitWarehouse.InventoryAI.ReviewTest do
 
   # A run as the database gives it back: the rows through JSON, numbers as text.
   defp run(objects, place \\ "Shelf A") do
-    rows = objects |> Proposal.build(items()) |> Jason.encode!() |> Jason.decode!()
+    rows = objects |> Proposal.build(items()) |> JSON.encode!() |> JSON.decode!()
     %{uuid: "run-1", place_label: place, result: %{"rows" => rows}}
   end
 

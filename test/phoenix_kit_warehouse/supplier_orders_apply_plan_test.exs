@@ -162,7 +162,7 @@ defmodule PhoenixKitWarehouse.SupplierOrdersApplyPlanTest do
   end
 
   # What the database gives back for a value written as JSON.
-  defp json(term), do: term |> Jason.encode!() |> Jason.decode!()
+  defp json(term), do: term |> JSON.encode!() |> JSON.decode!()
 
   defp assert_dec(actual, expected) do
     assert Decimal.equal?(StockLedger.to_decimal(actual), dec(expected)),

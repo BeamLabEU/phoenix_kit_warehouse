@@ -121,7 +121,7 @@ defmodule PhoenixKitWarehouse.API.ToolsTest do
 
   defp call_with(token, name, input) do
     conn = Executor.call(authed(token), :admin, name, input)
-    {conn.status, Jason.decode!(conn.resp_body)}
+    {conn.status, JSON.decode!(conn.resp_body)}
   end
 
   describe "the declarations" do
