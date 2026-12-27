@@ -55,6 +55,7 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
   alias PhoenixKitWarehouse.InternalOrders
   alias PhoenixKitWarehouse.StockLedger
   alias PhoenixKitWarehouse.StorageFolders
+  alias PhoenixKitWarehouse.Web.FilesFolderError
   alias PhoenixKitWarehouse.Transfer
   alias PhoenixKitWarehouse.Transfers
 
@@ -743,13 +744,7 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
   end
 
   def handle_info({:files_folder_result, {:error, reason}}, socket) do
-    {:noreply,
-     socket
-     |> assign(:files_folder_loading, false)
-     |> put_flash(
-       :error,
-       dgettext("default", "Could not open files folder: %{reason}", reason: inspect(reason))
-     )}
+    {:noreply, FilesFolderError.put(socket, socket.assigns.transfer, reason)}
   end
 
   def handle_info({:comments_updated, _payload}, socket) do
