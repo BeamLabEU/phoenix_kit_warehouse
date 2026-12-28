@@ -1,0 +1,390 @@
+defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
+  @moduledoc """
+  Quantities typed into a document's lines and not saved, across a reconnect:
+  each must stay on its own line, on every document that has such a field.
+  """
+
+  use PhoenixKitWarehouse.LiveCase, async: false
+
+  import PhoenixKitWarehouse.Test.FormRecovery
+
+  alias PhoenixKit.Users.Auth
+  alias PhoenixKit.Users.Roles
+  alias PhoenixKit.Utils.Routes
+  alias PhoenixKitCatalogue.Catalogue
+  alias PhoenixKitWarehouse.GoodsIssues
+  alias PhoenixKitWarehouse.GoodsReceipts
+  alias PhoenixKitWarehouse.InternalOrders
+  alias PhoenixKitWarehouse.StockLedger
+  alias PhoenixKitWarehouse.SupplierOrders
+  alias PhoenixKitWarehouse.Transfers
+
+  @location "00000000-0000-0000-0000-000000000001"
+
+  setup %{conn: conn} do
+    {:ok, user} =
+      Auth.register_user(%{
+        "email" => "line-recovery-#{System.unique_integer([:positive])}@example.com",
+        "password" => "password123456789",
+        "first_name" => "Admin",
+        "last_name" => "User"
+      })
+
+    {:ok, user} = Auth.admin_confirm_user(user)
+    {:ok, _} = Roles.promote_to_admin(user)
+    admin = Auth.get_user!(user.uuid)
+
+    token = Auth.generate_user_session_token(admin)
+    conn = conn |> Plug.Test.init_test_session(%{}) |> Plug.Conn.put_session(:user_token, token)
+
+    {:ok, conn: conn, admin: admin}
+  end
+
+  defp line(item, field, quantity),
+    do: %{"item_uuid" => item, "name" => "Item", field => quantity}
+
+  # What each document's page calls its quantity, and how the test writes and
+  # reads the stored one.
+  defp document(:internal_order) do
+    %{
+      segment: "internal-orders",
+      tab: "items",
+      field: "required_quantity",
+      event: "set_required_qty",
+      create: &InternalOrders.create_internal_order(%{location_uuid: @location, lines: &1}),
+      get: &InternalOrders.get_internal_order!/1,
+      save: &InternalOrders.update_draft(&1, %{lines: &2})
+    }
+  end
+
+  defp document(:transfer) do
+    %{
+      segment: "transfers",
+      tab: "items",
+      field: "transfer_quantity",
+      event: "set_transfer_qty",
+      create: &Transfers.create_transfer(%{lines: &1}),
+      get: &Transfers.get_transfer!/1,
+      save: &Transfers.update_draft(&1, %{lines: &2})
+    }
+  end
+
+  defp document(:goods_issue) do
+    %{
+      segment: "goods-issues",
+      tab: "lines",
+      field: "issued_quantity",
+      event: "set_issued_qty",
+      create: &GoodsIssues.create_goods_issue(%{location_uuid: @location, lines: &1}),
+      get: &GoodsIssues.get_goods_issue!/1,
+      save: &GoodsIssues.update_draft(&1, %{lines: &2})
+    }
+  end
+
+  defp document(:goods_receipt) do
+    %{
+      segment: "goods-receipts",
+      tab: "lines",
+      field: "received_quantity",
+      event: "set_received_qty",
+      create: &GoodsReceipts.create_goods_receipt(%{location_uuid: @location, lines: &1}),
+      get: &GoodsReceipts.get_goods_receipt!/1,
+      save: &GoodsReceipts.update_draft(&1, %{lines: &2})
+    }
+  end
+
+  defp document(:supplier_order) do
+    {:ok, supplier} =
+      Catalogue.create_supplier(%{
+        name: "Recovery Supplier #{System.unique_integer([:positive])}",
+        status: "active"
+      })
+
+    %{
+      segment: "supplier-orders",
+      tab: "lines",
+      field: "ordered_quantity",
+      event: "set_ordered_qty",
+      create:
+        &SupplierOrders.create_supplier_order(%{
+          supplier_uuid: supplier.uuid,
+          location_uuid: @location,
+          lines: &1
+        }),
+      get: &SupplierOrders.get_supplier_order!/1,
+      save: &SupplierOrders.update_draft(&1, %{lines: &2})
+    }
+  end
+
+  # A draft with one line per quantity; `items` repeats an item to repeat a line.
+  defp draft(kind, quantities, items \\ nil) do
+    doc = document(kind)
+    items = items || Enum.map(quantities, fn _ -> Ecto.UUID.generate() end)
+    lines = Enum.zip_with(items, quantities, &line(&1, doc.field, &2))
+    {:ok, record} = doc.create.(lines)
+
+    Map.merge(doc, %{
+      record: record,
+      items: items,
+      lines: lines,
+      path: Routes.path("/admin/warehouse/#{doc.segment}/#{record.uuid}/#{doc.tab}")
+    })
+  end
+
+  defp open(conn, doc) do
+    {:ok, view, _html} = live(conn, doc.path)
+
+    if doc.get.(doc.record.uuid).status == "draft",
+      do: assert(has_element?(view, ~s(form[phx-change="#{doc.event}"])))
+
+    view
+  end
+
+  # The stored quantities in line order, as `[{item_uuid, "quantity"}]`.
+  defp stored(doc) do
+    for line <- doc.get.(doc.record.uuid).lines do
+      {line["item_uuid"], StockLedger.format_quantity(line[doc.field])}
+    end
+  end
+
+  defp save(view) do
+    render_click(view, "save_draft")
+    view
+  end
+
+  for kind <- ~w(internal_order transfer goods_issue goods_receipt supplier_order)a do
+    describe "#{kind}: a reconnect" do
+      @kind kind
+
+      test "keeps what was typed and not saved", %{conn: conn} do
+        doc = draft(@kind, ["1", "2", "3"])
+        [a, b, c] = doc.items
+        view = open(conn, doc)
+
+        type(view, doc.event, 0, doc.field, "11")
+        type(view, doc.event, 2, doc.field, "33")
+        old = render(view)
+
+        view = open(conn, doc)
+        reconnect(old, view)
+        save(view)
+
+        assert stored(doc) == [{a, "11"}, {b, "2"}, {c, "33"}]
+      end
+
+      test "keeps a quantity on its line when the stored lines have changed", %{conn: conn} do
+        doc = draft(@kind, ["1", "2"])
+        [_a, b] = doc.items
+        view = open(conn, doc)
+
+        type(view, doc.event, 1, doc.field, "9")
+        old = render(view)
+        {:ok, _} = doc.save.(doc.record, [Enum.at(doc.lines, 1)])
+
+        view = open(conn, doc)
+        reconnect(old, view)
+        save(view)
+
+        assert stored(doc) == [{b, "9"}]
+      end
+
+      test "does not send a field nobody typed in over a newer quantity", %{conn: conn} do
+        doc = draft(@kind, ["1", "0"])
+        [a, b] = doc.items
+        old = conn |> open(doc) |> render()
+
+        {:ok, _} =
+          doc.save.(doc.record, [line(a, doc.field, "100"), line(b, doc.field, "50")])
+
+        view = open(conn, doc)
+
+        # A field showing zero is cleared when it gets focus.
+        reconnect(old, view, fn fields ->
+          if fields[doc.field] == "0", do: %{fields | doc.field => ""}, else: fields
+        end)
+
+        save(view)
+
+        assert stored(doc) == [{a, "100"}, {b, "50"}]
+      end
+
+      test "does not guess between two lines of one item, and says so", %{conn: conn} do
+        item = Ecto.UUID.generate()
+        doc = draft(@kind, ["1", "2"], [item, item])
+        view = open(conn, doc)
+
+        type(view, doc.event, 0, doc.field, "9")
+        old = render(view)
+
+        view = open(conn, doc)
+        assert reconnect(old, view) =~ "were not restored"
+        save(view)
+
+        assert stored(doc) == [{item, "1"}, {item, "2"}]
+      end
+
+      test "a focused field left untouched does not bring the old number back", %{conn: conn} do
+        doc = draft(@kind, ["3"])
+        [a] = doc.items
+        first = conn |> open(doc) |> render()
+
+        {:ok, _} = doc.save.(doc.record, [line(a, doc.field, "10")])
+
+        view = open(conn, doc)
+        reconnect(first, view)
+        second = render(view)
+
+        # The browser does not redraw a focused field: unless it got a new id,
+        # it still holds what it held, next to the new "saved" value.
+        held =
+          if input_id(second, doc.field) == input_id(first, doc.field),
+            do: &%{&1 | doc.field => "3"},
+            else: & &1
+
+        view = open(conn, doc)
+        reconnect(second, view, held)
+        save(view)
+
+        assert stored(doc) == [{a, "10"}]
+      end
+
+      test "takes the same number written another way for untouched", %{conn: conn} do
+        doc = draft(@kind, ["5"])
+        [a] = doc.items
+        old = conn |> open(doc) |> render()
+
+        {:ok, _} = doc.save.(doc.record, [line(a, doc.field, "8")])
+
+        view = open(conn, doc)
+        reconnect(old, view, &%{&1 | doc.field => "5,000"})
+        save(view)
+
+        assert stored(doc) == [{a, "8"}]
+      end
+
+      test "does not move a twin's number onto the line left of the pair", %{conn: conn} do
+        item = Ecto.UUID.generate()
+        doc = draft(@kind, ["1", "2"], [item, item])
+        view = open(conn, doc)
+
+        type(view, doc.event, 0, doc.field, "9")
+        old = render(view)
+        {:ok, _} = doc.save.(doc.record, [Enum.at(doc.lines, 1)])
+
+        view = open(conn, doc)
+        reconnect(old, view)
+        save(view)
+
+        assert stored(doc) == [{item, "2"}]
+      end
+
+      test "changes nothing for a line that is not there", %{conn: conn} do
+        doc = draft(@kind, ["1"])
+        [a] = doc.items
+        view = open(conn, doc)
+
+        render_hook(view, doc.event, %{"line" => Ecto.UUID.generate(), doc.field => "9"})
+        save(view)
+
+        assert stored(doc) == [{a, "1"}]
+      end
+    end
+  end
+
+  for kind <- ~w(internal_order transfer)a do
+    describe "#{kind}: a line removed or added and not saved" do
+      @kind kind
+
+      test "a removed line comes back and the others keep their quantities", %{conn: conn} do
+        doc = draft(@kind, ["1", "2", "3"])
+        [a, b, c] = doc.items
+        view = open(conn, doc)
+
+        type(view, doc.event, 0, doc.field, "11")
+        type(view, doc.event, 2, doc.field, "33")
+        render_click(view, "remove_line", click_params(view, "remove_line", 1))
+        old = render(view)
+
+        view = open(conn, doc)
+        reconnect(old, view)
+        save(view)
+
+        assert stored(doc) == [{a, "11"}, {b, "2"}, {c, "33"}]
+      end
+
+      test "a second click on a removed line removes nothing more", %{conn: conn} do
+        doc = draft(@kind, ["1", "2", "3"])
+        [a, _b, c] = doc.items
+        view = open(conn, doc)
+        params = click_params(view, "remove_line", 1)
+
+        render_click(view, "remove_line", params)
+        render_click(view, "remove_line", params)
+        save(view)
+
+        assert stored(doc) == [{a, "1"}, {c, "3"}]
+      end
+
+      test "a second click on a removed twin leaves the other one", %{conn: conn} do
+        item = Ecto.UUID.generate()
+        doc = draft(@kind, ["1", "2"], [item, item])
+        view = open(conn, doc)
+        params = click_params(view, "remove_line", 0)
+
+        render_click(view, "remove_line", params)
+        render_click(view, "remove_line", params)
+        save(view)
+
+        assert stored(doc) == [{item, "2"}]
+      end
+
+      test "an added line is gone, and its quantity goes nowhere else", %{conn: conn} do
+        {:ok, catalogue} =
+          Catalogue.create_catalogue(%{name: "Recovery #{System.unique_integer([:positive])}"})
+
+        {:ok, item} =
+          Catalogue.create_item(%{
+            name: "Added item",
+            catalogue_uuid: catalogue.uuid,
+            status: "active"
+          })
+
+        doc = draft(@kind, ["1"])
+        [a] = doc.items
+        view = open(conn, doc)
+
+        render_click(view, "remove_line", click_params(view, "remove_line", 0))
+        send(view.pid, {:items_selected, %{picks: [%{uuid: item.uuid, qty: Decimal.new(3)}]}})
+        type(view, doc.event, 0, doc.field, "5")
+        old = render(view)
+
+        view = open(conn, doc)
+        reconnect(old, view)
+        save(view)
+
+        assert stored(doc) == [{a, "1"}]
+      end
+    end
+  end
+
+  test "a posted document and the stock stay as they are", %{conn: conn, admin: admin} do
+    doc = draft(:goods_issue, ["1"])
+    [a] = doc.items
+    {:ok, _} = StockLedger.upsert_quantity(a, Decimal.new("10"), location_uuid: @location)
+
+    view = open(conn, doc)
+    type(view, doc.event, 0, doc.field, "4")
+    old = render(view)
+
+    {:ok, _} = GoodsIssues.post_goods_issue(doc.get.(doc.record.uuid), admin.uuid)
+
+    view = open(conn, doc)
+    reconnect(old, view)
+
+    refute has_element?(view, ~s(form[phx-change="#{doc.event}"]))
+    assert stored(doc) == [{a, "1"}]
+
+    assert [%{quantity: left}] = StockLedger.stock_for_items_at_location([a], @location)
+    assert Decimal.equal?(left, Decimal.new("9"))
+  end
+end

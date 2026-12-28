@@ -36,6 +36,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
   alias PhoenixKitWarehouse.SupplierOrders
   alias PhoenixKitWarehouse.Web.Components.{CommentsPanel, TrashAction, WarehouseBrowser}
   alias PhoenixKitWarehouse.Web.FilesFolderError
+  alias PhoenixKitWarehouse.Web.LineKeys
   alias PhoenixKitWarehouse.Web.{TrashActions, TrashMessages}
 
   alias PhoenixKit.Utils.Routes
@@ -68,6 +69,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
       |> assign(:admin?, admin?)
       |> assign(:receipt, nil)
       |> assign(:lines, [])
+      |> assign(:qty_redraw, %{})
       |> assign(:note, "")
       |> assign(:active_tab, :general)
       |> assign(:files_scope_folder_uuid, nil)
@@ -358,18 +360,24 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
   def handle_event("validate", _params, socket), do: {:noreply, socket}
 
   def handle_event("set_received_qty", params, socket) do
-    index = String.to_integer(params["index"])
     raw = params["received_quantity"] || "0"
 
     qty = StockLedger.to_decimal(raw) |> clamp_non_negative()
 
     lines =
-      socket.assigns.lines
-      |> List.update_at(index, fn line ->
-        Map.put(line, "received_quantity", qty)
-      end)
+      LineKeys.update_line(
+        socket.assigns.lines,
+        params["line"],
+        &Map.put(&1, "received_quantity", qty)
+      )
 
     {:noreply, assign(socket, :lines, lines)}
+  end
+
+  def handle_event("recover_received_qty", params, socket) do
+    LineKeys.recover(socket, socket.assigns.receipt, params, "received_quantity", fn ->
+      handle_event("set_received_qty", params, socket)
+    end)
   end
 
   # ---------------------------------------------------------------------------
@@ -1217,7 +1225,12 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
                 <span>{dgettext("default", "Lines are read-only on a posted goods receipt.")}</span>
               </div>
             <% end %>
-            <.goods_receipt_lines_table lines={@lines} posted?={@read_only?} />
+            <.goods_receipt_lines_table
+              lines={@lines}
+              posted?={@read_only?}
+              saved={LineKeys.quantities(@receipt, "received_quantity")}
+              redraw={@qty_redraw}
+            />
           </div>
         </div>
         <%!-- Purchase price proposals card (posted receipts with a supplier only) --%>
@@ -1352,6 +1365,8 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
 
   attr(:lines, :list, required: true)
   attr(:posted?, :boolean, required: true)
+  attr(:saved, :map, required: true)
+  attr(:redraw, :map, required: true)
 
   defp goods_receipt_lines_table(assigns) do
     ~H"""
@@ -1375,7 +1390,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
               </td>
             </tr>
           <% end %>
-          <%= for {line, index} <- Enum.with_index(@lines) do %>
+          <%= for {line, key} <- LineKeys.keyed(@lines) do %>
             <% ordered = StockLedger.to_decimal(line["ordered_quantity"] || "0") %>
             <% received = StockLedger.to_decimal(line["received_quantity"] || "0") %>
             <% diff = Decimal.sub(received, ordered) %>
@@ -1398,13 +1413,15 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
                   <span class="tabular-nums text-sm">{fmt_qty(line["received_quantity"])}</span>
                 <% else %>
                   <form
-                    id={"gr-rcv-form-#{index}"}
+                    id={"gr-rcv-form-#{key}"}
                     phx-change="set_received_qty"
                     phx-submit="set_received_qty"
+                    phx-auto-recover="recover_received_qty"
                   >
-                    <input type="hidden" name="index" value={index} />
+                    <input type="hidden" name="line" value={key} />
+                    <input type="hidden" name="saved" value={@saved[key]} />
                     <.decimal_input
-                      id={"gr-rcv-#{index}"}
+                      id={LineKeys.input_id("gr-rcv", key, @redraw)}
                       name="received_quantity"
                       value={fmt_qty(line["received_quantity"])}
                       placeholder="0"

@@ -3288,3 +3288,8 @@ msgstr "Без категорії"
 #, elixir-autogen, elixir-format
 msgid "Group"
 msgstr "Група"
+
+#: lib/phoenix_kit_warehouse/web/line_keys.ex
+#, elixir-autogen, elixir-format
+msgid "Quantities of lines with the same item were not restored after reconnecting. Check them."
+msgstr "Кількості в рядках з тим самим товаром не відновлено після перепідключення. Перевірте їх."

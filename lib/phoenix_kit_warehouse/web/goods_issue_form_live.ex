@@ -37,6 +37,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
   alias PhoenixKitWarehouse.Web.Components.{CommentsPanel, TrashAction, WarehouseBrowser}
   alias PhoenixKitWarehouse.Web.Components.LineOptionsText
   alias PhoenixKitWarehouse.Web.FilesFolderError
+  alias PhoenixKitWarehouse.Web.LineKeys
   alias PhoenixKitWarehouse.Web.{TrashActions, TrashMessages}
 
   alias PhoenixKit.Utils.Routes
@@ -64,6 +65,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
       |> assign(:admin?, admin?)
       |> assign(:issue, nil)
       |> assign(:lines, [])
+      |> assign(:qty_redraw, %{})
       |> assign(:redraw, nil)
       |> assign(:note, "")
       |> assign(:active_tab, :general)
@@ -329,18 +331,24 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
   def handle_event("validate", _params, socket), do: {:noreply, socket}
 
   def handle_event("set_issued_qty", params, socket) do
-    index = String.to_integer(params["index"])
     raw = params["issued_quantity"] || "0"
 
     qty = StockLedger.to_decimal(raw) |> clamp_non_negative()
 
     lines =
-      socket.assigns.lines
-      |> List.update_at(index, fn line ->
-        Map.put(line, "issued_quantity", qty)
-      end)
+      LineKeys.update_line(
+        socket.assigns.lines,
+        params["line"],
+        &Map.put(&1, "issued_quantity", qty)
+      )
 
     {:noreply, assign(socket, :lines, lines)}
+  end
+
+  def handle_event("recover_issued_qty", params, socket) do
+    LineKeys.recover(socket, socket.assigns.issue, params, "issued_quantity", fn ->
+      handle_event("set_issued_qty", params, socket)
+    end)
   end
 
   # ---------------------------------------------------------------------------
@@ -1138,6 +1146,8 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
               lines={@lines}
               posted?={@read_only?}
               on_hand_map={@on_hand_map}
+              saved={LineKeys.quantities(@issue, "issued_quantity")}
+              redraw={@qty_redraw}
             />
           </div>
         </div>
@@ -1272,6 +1282,8 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
 
   attr(:lines, :list, required: true)
   attr(:posted?, :boolean, required: true)
+  attr(:saved, :map, required: true)
+  attr(:redraw, :map, required: true)
   attr(:on_hand_map, :map, required: true)
 
   defp goods_issue_lines_table(assigns) do
@@ -1295,7 +1307,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
               </td>
             </tr>
           <% end %>
-          <%= for {line, index} <- Enum.with_index(@lines) do %>
+          <%= for {line, key} <- LineKeys.keyed(@lines) do %>
             <tr class="hover">
               <td>
                 <div class="font-medium">{line["name"] || "—"}</div>
@@ -1315,13 +1327,15 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
                   <span class="tabular-nums text-sm">{fmt_qty(line["issued_quantity"])}</span>
                 <% else %>
                   <form
-                    id={"gi-iss-form-#{index}"}
+                    id={"gi-iss-form-#{key}"}
                     phx-change="set_issued_qty"
                     phx-submit="set_issued_qty"
+                    phx-auto-recover="recover_issued_qty"
                   >
-                    <input type="hidden" name="index" value={index} />
+                    <input type="hidden" name="line" value={key} />
+                    <input type="hidden" name="saved" value={@saved[key]} />
                     <.decimal_input
-                      id={"gi-iss-#{index}"}
+                      id={LineKeys.input_id("gi-iss", key, @redraw)}
                       name="issued_quantity"
                       value={fmt_qty(line["issued_quantity"])}
                       placeholder="0"

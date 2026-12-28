@@ -68,6 +68,7 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
   alias PhoenixKitWarehouse.Web.Components.LineOptionsText
   alias PhoenixKitWarehouse.Web.FilesFolderError
   alias PhoenixKitWarehouse.Web.{ItemSelectorScope, TrashActions, TrashMessages}
+  alias PhoenixKitWarehouse.Web.LineKeys
 
   # Events that change the transfer or its links. A transfer in the trash
   # answers none of them; the buttons are hidden, this is for a stale event.
@@ -106,6 +107,7 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
       |> assign(:selector_scope, nil)
       |> assign(:transfer, nil)
       |> assign(:lines, [])
+      |> assign(:qty_redraw, %{})
       |> assign(:note, "")
       |> assign(:names, %{})
       |> assign(:active_tab, :general)
@@ -487,29 +489,30 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
   # ---------------------------------------------------------------------------
 
   @impl true
-  def handle_event("remove_line", %{"index" => index_str}, socket) do
-    lines = socket.assigns.lines
-
-    case parse_line_index(index_str, lines) do
-      {:ok, index} -> {:noreply, assign(socket, :lines, List.delete_at(lines, index))}
-      :error -> {:noreply, socket}
-    end
+  def handle_event("remove_line", params, socket) do
+    lines = LineKeys.delete_line(socket.assigns.lines, params["line"])
+    {:noreply, assign(socket, :lines, lines)}
   end
 
   @impl true
   def handle_event("set_transfer_qty", params, socket) do
-    lines = socket.assigns.lines
     raw = params["transfer_quantity"] || "0"
     qty = raw |> StockLedger.to_decimal() |> clamp_non_negative() |> StockLedger.format_quantity()
 
-    case parse_line_index(params["index"], lines) do
-      {:ok, index} ->
-        updated = List.update_at(lines, index, &Map.put(&1, "transfer_quantity", qty))
-        {:noreply, assign(socket, :lines, updated)}
+    lines =
+      LineKeys.update_line(
+        socket.assigns.lines,
+        params["line"],
+        &Map.put(&1, "transfer_quantity", qty)
+      )
 
-      :error ->
-        {:noreply, socket}
-    end
+    {:noreply, assign(socket, :lines, lines)}
+  end
+
+  def handle_event("recover_transfer_qty", params, socket) do
+    LineKeys.recover(socket, socket.assigns.transfer, params, "transfer_quantity", fn ->
+      handle_event("set_transfer_qty", params, socket)
+    end)
   end
 
   @impl true
@@ -1140,6 +1143,8 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
               lines={@lines}
               names={@names}
               editable?={@editable?}
+              saved={LineKeys.quantities(@transfer, "transfer_quantity")}
+              redraw={@qty_redraw}
             />
           </div>
         </div>
@@ -1232,6 +1237,8 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
   attr(:lines, :list, required: true)
   attr(:names, :map, required: true)
   attr(:editable?, :boolean, required: true)
+  attr(:saved, :map, required: true)
+  attr(:redraw, :map, required: true)
 
   defp transfer_lines_table(assigns) do
     ~H"""
@@ -1255,7 +1262,7 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
               </td>
             </tr>
           <% end %>
-          <%= for {line, index} <- Enum.with_index(@lines) do %>
+          <%= for {line, key} <- LineKeys.keyed(@lines) do %>
             <tr class="hover">
               <td>
                 <div class="font-medium">
@@ -1272,13 +1279,15 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
               <td class="text-center">
                 <%= if @editable? do %>
                   <form
-                    id={"tr-qty-form-#{index}"}
+                    id={"tr-qty-form-#{key}"}
                     phx-change="set_transfer_qty"
                     phx-submit="set_transfer_qty"
+                    phx-auto-recover="recover_transfer_qty"
                   >
-                    <input type="hidden" name="index" value={index} />
+                    <input type="hidden" name="line" value={key} />
+                    <input type="hidden" name="saved" value={@saved[key]} />
                     <.decimal_input
-                      id={"tr-qty-#{index}"}
+                      id={LineKeys.input_id("tr-qty", key, @redraw)}
                       name="transfer_quantity"
                       value={line["transfer_quantity"] || ""}
                       placeholder="0"
@@ -1297,7 +1306,7 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
                   <button
                     type="button"
                     phx-click="remove_line"
-                    phx-value-index={index}
+                    phx-value-line={key}
                     class="btn btn-ghost btn-xs text-error"
                     title={dgettext("default", "Remove")}
                   >
@@ -1448,23 +1457,6 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
         acc
     end)
   end
-
-  # Parses a client-supplied line index (`phx-value-index` / a hidden form
-  # field), guarding against both a malformed value (`String.to_integer/1`
-  # would raise `ArgumentError` on a non-numeric string) and an out-of-range
-  # one — `List.delete_at/2`/`List.update_at/3` silently accept negative
-  # indices (counting from the end), so an unchecked negative index would
-  # quietly mutate the wrong line instead of failing loudly.
-  defp parse_line_index(index_str, lines) when is_binary(index_str) do
-    with {index, ""} <- Integer.parse(index_str),
-         true <- index >= 0 and index < length(lines) do
-      {:ok, index}
-    else
-      _ -> :error
-    end
-  end
-
-  defp parse_line_index(_index_str, _lines), do: :error
 
   # `StockLedger.issue_quantity/3`'s atomic decrement (`WHERE quantity >=
   # qty`) only guards against too-large a quantity — a negative one makes

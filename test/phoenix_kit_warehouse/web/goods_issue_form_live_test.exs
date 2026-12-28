@@ -244,13 +244,13 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLiveTest do
     test "keeper can edit issued_quantity on a draft line", %{conn: conn} do
       admin = create_admin_user()
       conn = log_in_admin(conn, admin)
-      {issue, _item_uuid} = create_draft_with_lines()
+      {issue, item_uuid} = create_draft_with_lines()
 
       {:ok, lv, _html} = live(conn, lines_path(issue.uuid))
 
       lv
-      |> element("#gi-iss-form-0")
-      |> render_change(%{"index" => "0", "issued_quantity" => "3"})
+      |> element("#gi-iss-form-#{item_uuid}")
+      |> render_change(%{"issued_quantity" => "3"})
 
       html = render(lv)
       assert html =~ ~r/3/
@@ -259,13 +259,13 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLiveTest do
     test "comma value lands unrounded", %{conn: conn} do
       admin = create_admin_user()
       conn = log_in_admin(conn, admin)
-      {issue, _item_uuid} = create_draft_with_lines()
+      {issue, item_uuid} = create_draft_with_lines()
 
       {:ok, lv, _html} = live(conn, lines_path(issue.uuid))
 
       lv
-      |> element("#gi-iss-form-0")
-      |> render_change(%{"index" => "0", "issued_quantity" => "2,5"})
+      |> element("#gi-iss-form-#{item_uuid}")
+      |> render_change(%{"issued_quantity" => "2,5"})
 
       [line] = :sys.get_state(lv.pid).socket.assigns.lines
       assert Decimal.equal?(line["issued_quantity"], Decimal.new("2.5"))
@@ -274,13 +274,13 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLiveTest do
     test "dot value lands unrounded", %{conn: conn} do
       admin = create_admin_user()
       conn = log_in_admin(conn, admin)
-      {issue, _item_uuid} = create_draft_with_lines()
+      {issue, item_uuid} = create_draft_with_lines()
 
       {:ok, lv, _html} = live(conn, lines_path(issue.uuid))
 
       lv
-      |> element("#gi-iss-form-0")
-      |> render_change(%{"index" => "0", "issued_quantity" => "0.25"})
+      |> element("#gi-iss-form-#{item_uuid}")
+      |> render_change(%{"issued_quantity" => "0.25"})
 
       [line] = :sys.get_state(lv.pid).socket.assigns.lines
       assert Decimal.equal?(line["issued_quantity"], Decimal.new("0.25"))

@@ -437,8 +437,8 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLiveTest do
       :sys.get_state(lv.pid)
 
       lv
-      |> element("#io-qty-form-0")
-      |> render_change(%{"index" => "0", "required_quantity" => "2,5"})
+      |> element("#io-qty-form-#{item.uuid}")
+      |> render_change(%{"required_quantity" => "2,5"})
 
       [line] = :sys.get_state(lv.pid).socket.assigns.lines
       assert line["required_quantity"] == "2.5"
@@ -456,13 +456,13 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLiveTest do
       send(lv.pid, {:items_selected, %{id: "internal-order-item-selector", picks: [pick]}})
       :sys.get_state(lv.pid)
 
-      form = element(lv, "#io-qty-form-0")
+      form = element(lv, "#io-qty-form-#{item.uuid}")
 
-      render_change(form, %{"index" => "0", "required_quantity" => "-3"})
+      render_change(form, %{"required_quantity" => "-3"})
       [line] = :sys.get_state(lv.pid).socket.assigns.lines
       assert line["required_quantity"] == "0"
 
-      render_change(form, %{"index" => "0", "required_quantity" => "abc"})
+      render_change(form, %{"required_quantity" => "abc"})
       [line] = :sys.get_state(lv.pid).socket.assigns.lines
       assert line["required_quantity"] == "0"
     end
@@ -480,8 +480,8 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLiveTest do
       :sys.get_state(lv.pid)
 
       lv
-      |> element("#io-qty-form-0")
-      |> render_change(%{"index" => "0", "required_quantity" => "0.25"})
+      |> element("#io-qty-form-#{item.uuid}")
+      |> render_change(%{"required_quantity" => "0.25"})
 
       [line] = :sys.get_state(lv.pid).socket.assigns.lines
       assert line["required_quantity"] == "0.25"

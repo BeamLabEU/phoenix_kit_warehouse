@@ -1,0 +1,142 @@
+defmodule PhoenixKitWarehouse.Web.LineKeys do
+  @moduledoc """
+  How a document page names one of its lines in a form or an event: by what the
+  line is (its item and options), never by its position.
+
+  After a reconnect LiveView sends the open page's forms again, while the page
+  reloads the stored lines, which need not stand where they stood: a line
+  removed and not saved is back, or another tab has saved. `recover/5` decides
+  what of such a form goes into the edit buffer.
+  """
+
+  use Gettext, backend: PhoenixKitWarehouse.Gettext
+
+  import Phoenix.Component, only: [update: 3]
+  import Phoenix.LiveView, only: [put_flash: 3]
+
+  alias PhoenixKitWarehouse.LineOptions
+  alias PhoenixKitWarehouse.StockLedger
+
+  @doc """
+  `[{line, key}]` in the lines' order.
+
+  Lines of one item and options get "-1of2", "-2of2" after their key: when one
+  of them goes, the others' keys change too, so a key from before matches
+  nothing rather than a neighbour.
+  """
+  @spec keyed([map()]) :: [{map(), String.t()}]
+  def keyed(lines) do
+    total = Enum.frequencies_by(lines, &base/1)
+
+    lines
+    |> Enum.map_reduce(%{}, fn line, seen ->
+      base = base(line)
+      nth = Map.get(seen, base, 0) + 1
+      key = if total[base] == 1, do: base, else: "#{base}-#{nth}of#{total[base]}"
+      {{line, key}, Map.put(seen, base, nth)}
+    end)
+    |> elem(0)
+  end
+
+  @doc "`lines` with `fun` applied to the line `key` names; as they are when it names none."
+  @spec update_line([map()], String.t() | nil, (map() -> map())) :: [map()]
+  def update_line(lines, key, fun) do
+    Enum.map(keyed(lines), fn
+      {line, ^key} -> fun.(line)
+      {line, _other} -> line
+    end)
+  end
+
+  @doc "`lines` without the line `key` names."
+  @spec delete_line([map()], String.t() | nil) :: [map()]
+  def delete_line(lines, key), do: for({line, k} <- keyed(lines), k != key, do: line)
+
+  @doc ~S"""
+  `%{key => quantity}` of the stored document's lines, for each form's "saved"
+  field. `nil`, a page with no document, has none.
+  """
+  @spec quantities(map() | nil, String.t()) :: %{String.t() => String.t()}
+  def quantities(nil, _field), do: %{}
+
+  def quantities(%{lines: lines}, field) do
+    Map.new(keyed(lines), fn {line, key} -> {key, StockLedger.format_quantity(line[field])} end)
+  end
+
+  @doc "The DOM id of a line's quantity input; it changes when the input is to be drawn anew."
+  @spec input_id(String.t(), String.t(), map()) :: String.t()
+  def input_id(prefix, key, redraw) do
+    case redraw do
+      %{^key => n} -> "#{prefix}-#{key}-#{n}"
+      _ -> "#{prefix}-#{key}"
+    end
+  end
+
+  @doc """
+  A quantity form sent again after a reconnect. `doc` is the stored document;
+  `params` carry the line's key, what the field held under `field`, and in
+  "saved" the stored quantity the old page had.
+
+  Another number than the saved one was typed by the person: `apply` puts it
+  into the edit buffer, the way the form's own event does. Anything else is left
+  alone, so an old quantity does not return over a newer one. Two lines of one
+  item and options cannot be told apart, so nothing is restored to them, and the
+  page says so.
+
+  A field that may now show something other than the stored quantity gets a new
+  id: LiveView does not redraw a focused field, yet updates "saved", so the next
+  reconnect would take the old number for a typed one.
+  """
+  def recover(socket, %{lines: stored} = doc, %{"line" => key} = params, field, apply) do
+    typed = StockLedger.to_decimal_or_nil(params[field])
+    saved = StockLedger.to_decimal_or_nil(params["saved"])
+    typed_by_person? = typed && saved && !Decimal.equal?(typed, saved)
+
+    cond do
+      typed_by_person? && !twin?(stored, key) ->
+        apply.()
+
+      typed_by_person? ->
+        message =
+          dgettext(
+            "default",
+            "Quantities of lines with the same item were not restored after reconnecting. Check them."
+          )
+
+        {:noreply, socket |> put_flash(:error, message) |> redraw(key)}
+
+      true ->
+        {:noreply, redraw_if_changed(socket, doc, key, field, params[field])}
+    end
+  end
+
+  # A page with no document, or one opened before its lines had keys.
+  def recover(socket, _doc, _params, _field, _apply), do: {:noreply, socket}
+
+  defp redraw_if_changed(socket, doc, key, field, shown) do
+    current = Map.get(quantities(doc, field), key)
+
+    if current && Decimal.equal?(StockLedger.to_decimal(current), StockLedger.to_decimal(shown)),
+      do: socket,
+      else: redraw(socket, key)
+  end
+
+  defp redraw(socket, key) do
+    id = System.unique_integer([:positive])
+    update(socket, :qty_redraw, &Map.put(&1, key, id))
+  end
+
+  # Whether the line `key` names shares its item and options with another one.
+  defp twin?(lines, key) do
+    case Enum.find(keyed(lines), fn {_line, k} -> k == key end) do
+      {line, _key} -> Enum.count(lines, &(base(&1) == base(line))) > 1
+      nil -> false
+    end
+  end
+
+  defp base(line) do
+    case LineOptions.line_key(line) do
+      {item_uuid, []} -> "#{item_uuid || "line"}"
+      {item_uuid, options} -> "#{item_uuid || "line"}-#{:erlang.phash2(options)}"
+    end
+  end
+end

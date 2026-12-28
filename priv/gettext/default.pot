@@ -3282,3 +3282,8 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Group"
 msgstr ""
+
+#: lib/phoenix_kit_warehouse/web/line_keys.ex
+#, elixir-autogen, elixir-format
+msgid "Quantities of lines with the same item were not restored after reconnecting. Check them."
+msgstr ""
