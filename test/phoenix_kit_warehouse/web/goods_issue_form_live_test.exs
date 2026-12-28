@@ -576,4 +576,58 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLiveTest do
       assert html =~ "GI Site A"
     end
   end
+
+  # ---------------------------------------------------------------------------
+  # Files tab: the folder task fails
+  # ---------------------------------------------------------------------------
+
+  defmodule VanishingDocumentHook do
+    @moduledoc false
+    # Runs inside the folder task: the issue is gone by the time its folder is
+    # saved on it, so the write raises `Ecto.StaleEntryError`.
+    def parent(:goods_issue, _actor) do
+      PhoenixKitWarehouse.Test.Repo.delete_all(PhoenixKitWarehouse.GoodsIssue)
+      nil
+    end
+  end
+
+  test "a raise in the folder task ends the loading and flashes", %{conn: conn} do
+    Application.put_env(
+      :phoenix_kit_warehouse,
+      :storage_parent_folder,
+      {VanishingDocumentHook, :parent}
+    )
+
+    on_exit(fn -> Application.delete_env(:phoenix_kit_warehouse, :storage_parent_folder) end)
+
+    conn = log_in_admin(conn, create_admin_user())
+    issue = create_draft()
+
+    {html, log} =
+      ExUnit.CaptureLog.with_log(fn ->
+        {:ok, view, _html} =
+          live(conn, Routes.path("/admin/warehouse/goods-issues/#{issue.uuid}/files"))
+
+        render_until(view, "Could not open the files folder.")
+      end)
+
+    refute html =~ "Loading files..."
+    assert log =~ "raised Ecto.StaleEntryError"
+  end
+
+  defp render_until(view, text, tries \\ 100) do
+    html = render(view)
+
+    cond do
+      html =~ text ->
+        html
+
+      tries == 0 ->
+        flunk("never rendered #{inspect(text)}")
+
+      true ->
+        Process.sleep(50)
+        render_until(view, text, tries - 1)
+    end
+  end
 end

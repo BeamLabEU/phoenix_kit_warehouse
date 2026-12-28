@@ -1427,7 +1427,11 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
         user_uuid = socket.assigns.current_user && socket.assigns.current_user.uuid
 
         Task.Supervisor.start_child(PhoenixKitWarehouse.TaskSupervisor, fn ->
-          result = StorageFolders.ensure_for_internal_order(order, user_uuid)
+          result =
+            FilesFolderError.guard(order, fn ->
+              StorageFolders.ensure_for_internal_order(order, user_uuid)
+            end)
+
           send(lv_pid, {:files_folder_result, result})
         end)
 

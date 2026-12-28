@@ -18,6 +18,8 @@ defmodule PhoenixKitWarehouse.Web.FilesFolderErrorTest do
     Transfer
   }
 
+  alias PhoenixKitWarehouse.Web.FilesFolderError
+
   alias PhoenixKitWarehouse.Web.{
     GoodsIssueFormLive,
     GoodsReceiptFormLive,
@@ -39,6 +41,7 @@ defmodule PhoenixKitWarehouse.Web.FilesFolderErrorTest do
   ]
 
   @changeset_reason %Ecto.Changeset{
+    changes: %{note: "private note"},
     errors: [storage_folder_uuid: {"does not exist", []}],
     valid?: false
   }
@@ -51,13 +54,14 @@ defmodule PhoenixKitWarehouse.Web.FilesFolderErrorTest do
      "Could not link the files folder to this document. Try again, or contact an administrator.",
      "storage_folder_uuid"},
     {"an unknown reason", {:boom, %{path: "/srv/x"}},
-     "Could not open the files folder. Try again, or contact an administrator.", "boom"}
+     "Could not open the files folder. Try again, or contact an administrator.", "boom"},
+    {"a resolution that raised", :raised,
+     "Could not open the files folder. Try again, or contact an administrator.", ":raised"}
   ]
 
   setup do
-    previous = Gettext.get_locale(PhoenixKitWarehouse.Gettext)
     Gettext.put_locale(PhoenixKitWarehouse.Gettext, "en")
-    on_exit(fn -> Gettext.put_locale(PhoenixKitWarehouse.Gettext, previous) end)
+    :ok
   end
 
   for {form, assign_key, schema} <- @forms, {label, reason, message, logged} <- @reasons do
@@ -86,6 +90,33 @@ defmodule PhoenixKitWarehouse.Web.FilesFolderErrorTest do
       refute socket.assigns.files_folder_loading
       assert log =~ unquote(logged)
       assert log =~ @uuid
+      refute log =~ "private note"
+    end
+  end
+
+  describe "guard/2" do
+    test "passes the result of the resolution through" do
+      assert FilesFolderError.guard(%GoodsIssue{uuid: @uuid}, fn -> {:ok, :folder} end) ==
+               {:ok, :folder}
+    end
+
+    for {label, fun, logged} <- [
+          {"a raise", quote(do: fn -> raise "private note" end), "raised RuntimeError"},
+          {"an Erlang error", quote(do: fn -> :erlang.error(:badarg) end),
+           "raised ArgumentError"},
+          {"an exit", quote(do: fn -> exit({:timeout, "private note"}) end), "exited"}
+        ] do
+      test "turns #{label} into {:error, :raised} and logs no message text" do
+        {result, log} =
+          with_log(fn ->
+            FilesFolderError.guard(%GoodsIssue{uuid: @uuid}, unquote(fun))
+          end)
+
+        assert result == {:error, :raised}
+        assert log =~ unquote(logged)
+        assert log =~ "PhoenixKitWarehouse.GoodsIssue #{@uuid}"
+        refute log =~ "private note"
+      end
     end
   end
 end
