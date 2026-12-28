@@ -1,7 +1,7 @@
 # PR #54 review — Readable files folder errors on the document forms
 
-**Reviewed:** 2026-12-28 at `b4be460` · **Author:** timujinne · **State:** open ·
-**Verdict:** ready to merge, no blocking findings. No code was changed by this review.
+**Reviewed:** 2026-12-28 at `b4be460` · **Author:** timujinne · **State:** merged 2026-12-28 (`41b88bf`) ·
+**Verdict:** sound, no blocking findings. No code was changed by this review.
 
 ## Findings
 

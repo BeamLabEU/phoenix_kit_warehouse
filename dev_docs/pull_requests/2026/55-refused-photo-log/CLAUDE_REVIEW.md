@@ -1,16 +1,20 @@
 # PR #55 review — Log why an inventory photo was refused
 
-**Reviewed:** 2026-12-28 at `e8e92c3` · **Author:** timujinne · **State:** open ·
-**Verdict:** ready to merge, no blocking findings. No code was changed by this review.
+**Reviewed:** 2026-12-28 at `e8e92c3` · **Author:** timujinne · **State:** merged 2026-12-28 (`84f5b06`) ·
+**Verdict:** sound. One finding fixed after the merge in `78fed73`.
 
 ## Findings
 
-### IMPROVEMENT - MEDIUM: the rescue and exit lines still do not name the stocktake — not fixed
+### IMPROVEMENT - MEDIUM: the rescue and exit lines did not name the stocktake — fixed
 
-`Photos.store/3` now logs a returned refusal with the stocktake's uuid and the
+As merged, `Photos.store/3` logs a returned refusal with the stocktake's uuid and the
 step, but its `rescue` and `catch :exit` lines, a few lines below, still say
 only "a photo could not be stored: <exception>" or "exit". `doc` is in scope in
-both. Best done after #54 lands, with its `FailureLog.kind/1` and `where/2`.
+both.
+
+Fixed in `78fed73`: both lines name the stocktake, the kind of the failure and its
+stack frames, through #54's `FailureLog`. The raise has a test; the exit goes
+through the same helper and has none.
 
 ### NITPICK: cutting at the colon also drops the exception's name — not fixed
 
