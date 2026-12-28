@@ -148,6 +148,97 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
       assert saved.() == loc_a.uuid
     end
 
+    test "draws a warehouse that could not be saved back to the saved one", %{conn: conn} do
+      a = admin()
+      [loc_a] = setup_warehouses!(["Stock Scope A"])
+
+      # The saved view is one setting of limited length: this one leaves no room
+      # for a warehouse.
+      {:ok, _} =
+        PhoenixKitWarehouse.ViewConfigs.merge_view_config(a.uuid, "warehouse_stock", %{
+          "filler" => String.duplicate("a", 975)
+        })
+
+      {:ok, lv, _html} = live(login(conn, a), path())
+
+      saved = fn ->
+        PhoenixKitWarehouse.ViewConfigs.get_view_config(a.uuid, "warehouse_stock")
+        |> Map.get("warehouse_scope")
+      end
+
+      select = "#stock-warehouse-scope-select"
+      assert has_element?(lv, select)
+
+      html =
+        lv
+        |> element("#stock-warehouse-scope")
+        |> render_change(%{"location_uuid" => loc_a.uuid, "shown" => ""})
+
+      assert html =~ "Failed to change warehouse"
+      assert saved.() == nil
+
+      # Drawn anew with the saved choice, so a reconnect has nothing to send.
+      refute has_element?(lv, select)
+      assert html =~ ~r/id="stock-warehouse-scope-select\d/
+      assert has_element?(lv, ~s(#stock-warehouse-scope input[name="shown"][value=""]))
+      refute has_element?(lv, ~s(#stock-warehouse-scope option[value="#{loc_a.uuid}"][selected]))
+
+      render_hook(lv, "recover_warehouse_scope", %{"location_uuid" => "", "shown" => ""})
+      assert saved.() == nil
+    end
+
+    test "draws a refused minimum back to the saved one, in its row only", %{conn: conn} do
+      cat = create_catalogue!()
+      item = create_item!(cat, "Alpha Widget")
+      other = create_item!(cat, "Beta Widget")
+      {:ok, _} = StockLedger.upsert_quantity(item.uuid, "4")
+      {:ok, _} = StockLedger.upsert_quantity(other.uuid, "4")
+      {:ok, _} = MinStockSettings.set_min_quantity(item.uuid, "5")
+
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+      render_click(element(lv, ~s([phx-click="set_stock_view"][phx-value-view="flat"])))
+      add_flat_column(lv, "min_quantity", "item,catalogue,quantity,total_value,min_quantity")
+
+      input_id = fn uuid ->
+        Regex.run(~r/id="(stock-min-#{uuid}\d*)"/, render(lv)) |> List.last()
+      end
+
+      type = fn value ->
+        lv
+        |> element("#stock-min-form-#{item.uuid}")
+        |> render_change(%{"item_uuid" => item.uuid, "min_quantity" => value})
+      end
+
+      stored? = fn value ->
+        Decimal.equal?(MinStockSettings.get_min_quantity(item.uuid), Decimal.new(value))
+      end
+
+      first = input_id.(item.uuid)
+      neighbour = input_id.(other.uuid)
+
+      assert type.("-1") =~ "Minimum quantity must be zero or greater"
+      assert stored?.("5")
+      second = input_id.(item.uuid)
+      refute second == first
+      assert has_element?(lv, ~s(##{second}[value="5"]))
+      assert input_id.(other.uuid) == neighbour
+
+      # An accepted value leaves the field alone.
+      type.("8")
+      assert stored?.("8")
+      assert input_id.(item.uuid) == second
+
+      # A refusal during recovery draws it anew too.
+      render_hook(lv, "recover_min_quantity", %{
+        "item_uuid" => item.uuid,
+        "min_quantity" => "-2",
+        "shown" => "8"
+      })
+
+      assert stored?.("8")
+      refute input_id.(item.uuid) == second
+    end
+
     test "writes a minimum the person changed, not one the page only showed", %{conn: conn} do
       cat = create_catalogue!()
       item = create_item!(cat, "Alpha Widget")
@@ -257,7 +348,7 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
       item = Ecto.UUID.generate()
 
       socket = %Phoenix.LiveView.Socket{
-        assigns: %{__changed__: %{}, flash: %{}, admin?: false}
+        assigns: %{__changed__: %{}, flash: %{}, admin?: false, min_redraw: %{}}
       }
 
       {:noreply, socket} =
@@ -269,6 +360,8 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
 
       assert socket.assigns.flash["error"] == "Not authorized"
       assert Decimal.equal?(MinStockSettings.get_min_quantity(item), Decimal.new("0"))
+      # The refused number does not stay in the field.
+      assert Map.has_key?(socket.assigns.min_redraw, item)
     end
   end
 
@@ -292,6 +385,27 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
                ~s(#stock-warehouse-scope option[value="#{gone}"][selected]),
                "Deleted warehouse"
              )
+    end
+
+    test "a former warehouse leaves the list once another one is chosen", %{conn: conn} do
+      a = admin()
+      [loc_a] = setup_warehouses!(["Stock Scope A"])
+      gone = Ecto.UUID.generate()
+
+      {:ok, _} =
+        PhoenixKitWarehouse.ViewConfigs.merge_view_config(a.uuid, "warehouse_stock", %{
+          "warehouse_scope" => gone
+        })
+
+      {:ok, lv, _html} = live(login(conn, a), path())
+      former = ~s(#stock-warehouse-scope option[value="#{gone}"])
+      assert has_element?(lv, former)
+
+      lv
+      |> element("#stock-warehouse-scope")
+      |> render_change(%{"location_uuid" => loc_a.uuid, "shown" => gone})
+
+      refute has_element?(lv, former)
     end
 
     test "a saved location that lost the warehouse type is listed by its name", %{conn: conn} do

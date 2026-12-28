@@ -399,7 +399,12 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
             {:noreply, trashed_meanwhile(socket)}
 
           {:error, _changeset} ->
-            {:noreply, put_flash(socket, :error, dgettext("default", "Failed to change reason"))}
+            # The select still shows the refused choice while "shown" does not:
+            # the next reconnect would save it. A new id draws the stored one.
+            {:noreply,
+             socket
+             |> assign(:redraw, System.unique_integer([:positive]))
+             |> put_flash(:error, dgettext("default", "Failed to change reason"))}
         end
 
       _ ->
