@@ -166,6 +166,38 @@ defmodule PhoenixKitWarehouse.Web.ReasonExternalRefLiveTest do
       assert saved.() == "sale"
     end
 
+    test "a refused reason is drawn back, so a reconnect does not save it", %{conn: conn} do
+      {:ok, issue} = GoodsIssues.create_goods_issue(%{location_uuid: @location})
+      {:ok, lv, _html} = live(conn, Routes.path("/admin/warehouse/goods-issues/#{issue.uuid}"))
+
+      select_id = fn -> Regex.run(~r/id="(gi-reason-select\d*)"/, render(lv)) |> List.last() end
+      saved = fn -> GoodsIssues.get_goods_issue!(issue.uuid).reason end
+
+      html = render_hook(lv, "set_reason", %{"reason" => "gift", "shown" => "production"})
+      assert html =~ "Failed to change reason"
+      assert saved.() == "production"
+
+      # The browser would keep the refused choice in the old select.
+      refused = select_id.()
+      refute refused == "gi-reason-select"
+      assert has_element?(lv, "##{refused} option[value=production][selected]")
+
+      # What a reconnect sends from the select drawn anew.
+      render_hook(lv, "recover_reason", %{"reason" => "production", "shown" => "production"})
+      assert saved.() == "production"
+
+      # An accepted reason leaves the select alone.
+      drawn = select_id.()
+      render_hook(lv, "set_reason", %{"reason" => "sale"})
+      assert saved.() == "sale"
+      assert select_id.() == drawn
+
+      # A refusal during recovery draws it anew too.
+      render_hook(lv, "recover_reason", %{"reason" => "gift", "shown" => "sale"})
+      assert saved.() == "sale"
+      refute select_id.() == drawn
+    end
+
     test "a reconnect does not change the reason of a posted document", %{
       conn: conn,
       admin: admin
