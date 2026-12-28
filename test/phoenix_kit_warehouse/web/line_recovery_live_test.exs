@@ -473,6 +473,143 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
     end)
   end
 
+  # Picks one source in the page's import dialog and imports it.
+  defp import_from(view, uuid) do
+    render_click(view, "open_source_picker")
+    render_click(view, "source_picker_toggle", %{"uuid" => uuid})
+    render_click(view, "source_picker_confirm")
+  end
+
+  test "goods_receipt: imported lines are loaded numbers too", %{conn: conn} do
+    doc = draft(:goods_receipt, ["3"])
+    [a] = doc.items
+
+    {:ok, supplier} =
+      Catalogue.create_supplier(%{
+        name: "Imported #{System.unique_integer([:positive])}",
+        status: "active"
+      })
+
+    {:ok, so} =
+      SupplierOrders.create_supplier_order(%{
+        supplier_uuid: supplier.uuid,
+        location_uuid: @location,
+        lines: [line(Ecto.UUID.generate(), "ordered_quantity", "2")]
+      })
+
+    {:ok, so} = SupplierOrders.post_supplier_order(so, nil)
+
+    written_then_overtaken(conn, doc, fn view ->
+      save_other(doc, "5")
+      render_patch(view, doc.general)
+      render_patch(view, doc.path)
+      import_from(view, so.uuid)
+      assert [{^a, "5"}, _imported] = stored(doc)
+    end)
+  end
+
+  test "internal_order: an import that adds to a line moves its loaded number", %{conn: conn} do
+    doc = draft(:internal_order, ["3"])
+    [a] = doc.items
+    source = PhoenixKitWarehouse.Test.Fixtures.insert_order!()
+
+    PhoenixKitWarehouse.Test.FakeOrderSources.put_order(%{
+      uuid: source.uuid,
+      label: "Source",
+      lines: [line(a, "required_quantity", "2")]
+    })
+
+    written_then_overtaken(conn, doc, fn view ->
+      import_from(view, source.uuid)
+      assert stored(doc) == [{a, "5"}]
+    end)
+  end
+
+  test "supplier_order: an import that adds to a line moves its loaded number", %{conn: conn} do
+    doc = draft(:supplier_order, ["3"])
+    supplier = doc.record.supplier_uuid
+    unique = System.unique_integer([:positive])
+
+    {:ok, maker} = Catalogue.create_manufacturer(%{name: "Maker #{unique}", status: "active"})
+    Catalogue.link_manufacturer_supplier(maker.uuid, supplier)
+    {:ok, catalogue} = Catalogue.create_catalogue(%{name: "Cat #{unique}", status: "active"})
+
+    {:ok, item} =
+      Catalogue.create_item(%{
+        name: "Item #{unique}",
+        catalogue_uuid: catalogue.uuid,
+        status: "active",
+        manufacturer_uuid: maker.uuid
+      })
+
+    doc = %{doc | items: [item.uuid]}
+    save_other(doc, "3")
+
+    {:ok, io} =
+      InternalOrders.create_internal_order(%{
+        location_uuid: @location,
+        lines: [line(item.uuid, "required_quantity", "2")]
+      })
+
+    {:ok, io} = InternalOrders.post_internal_order(io, nil)
+
+    written_then_overtaken(conn, doc, fn view ->
+      import_from(view, io.uuid)
+      assert stored(doc) == [{item.uuid, "5"}]
+    end)
+  end
+
+  test "goods_receipt: a refused post still wrote the quantities", %{conn: conn} do
+    doc = draft(:goods_receipt, ["3"])
+    [a] = doc.items
+
+    # A line without an item cannot be received, so the post is refused.
+    {:ok, _} =
+      doc.save.(doc.record, [line(a, doc.field, "3"), line(nil, doc.field, "1")])
+
+    written_then_overtaken(conn, doc, fn view ->
+      type(view, doc.event, 0, doc.field, "9")
+      assert render_click(view, "post") =~ "Failed to post goods receipt"
+    end)
+  end
+
+  test "internal_order: a refused conduct still wrote the quantities", %{conn: conn} do
+    doc = draft(:internal_order, ["3"])
+    repo = PhoenixKit.RepoHelper.repo()
+    table = "phoenix_kit_warehouse_internal_orders"
+
+    # Somebody else conducts the order between the page's save and its conduct.
+    repo.query!("""
+    CREATE FUNCTION pkw_test_conducted() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      UPDATE #{table} SET status = 'posted' WHERE uuid = NEW.uuid;
+      RETURN NULL;
+    END $$
+    """)
+
+    repo.query!("""
+    CREATE TRIGGER pkw_test_conducted AFTER UPDATE OF lines ON #{table}
+    FOR EACH ROW EXECUTE FUNCTION pkw_test_conducted()
+    """)
+
+    written_then_overtaken(conn, doc, fn view ->
+      type(view, doc.event, 0, doc.field, "9")
+      assert render_click(view, "conduct") =~ "Document is already conducted"
+      repo.query!("DROP TRIGGER pkw_test_conducted ON #{table}")
+      repo.query!("UPDATE #{table} SET status = 'draft'")
+    end)
+  end
+
+  test "supplier_order: a refused post still wrote the quantities", %{conn: conn} do
+    doc = draft(:supplier_order, ["3"])
+    {:ok, _} = SupplierOrders.update_draft(doc.record, %{supplier_uuid: nil})
+
+    written_then_overtaken(conn, doc, fn view ->
+      type(view, doc.event, 0, doc.field, "9")
+      assert render_click(view, "post") =~ "Cannot post: please set a supplier first"
+    end)
+  end
+
   for kind <- ~w(internal_order transfer)a do
     describe "#{kind}: a line removed or added and not saved" do
       @kind kind

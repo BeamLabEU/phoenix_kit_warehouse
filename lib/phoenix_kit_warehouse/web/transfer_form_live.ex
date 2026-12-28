@@ -579,7 +579,7 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
     save_attrs = %{note: socket.assigns.note, lines: socket.assigns.lines}
     transfer = socket.assigns.transfer
 
-    # What the save wrote stays written when the post is refused.
+    # What the save wrote stays written when the shipment is refused.
     {socket, result} =
       case ensure_saved(transfer, save_attrs) do
         {:ok, saved_transfer} ->

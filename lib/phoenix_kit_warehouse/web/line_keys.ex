@@ -84,7 +84,7 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
   @doc """
   A quantity form sent again after a reconnect. `doc` is the stored document;
   `params` carry the line's key, what the field held under `field`, and in
-  "saved" the stored quantity the old page had.
+  "saved" the quantity the old page's buffer was read from or had written.
 
   Another number than the saved one was typed by the person: `apply` puts it
   into the edit buffer, the way the form's own event does. Anything else is left
