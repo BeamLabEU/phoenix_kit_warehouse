@@ -3294,3 +3294,13 @@ msgstr "Группа"
 #, elixir-autogen, elixir-format
 msgid "Quantities of lines with the same item were not restored after reconnecting. Check them."
 msgstr "Количества в строках с одним и тем же товаром не восстановлены после переподключения. Проверьте их."
+
+#: lib/phoenix_kit_warehouse/web/line_keys.ex
+#, elixir-autogen, elixir-format
+msgid "Changed while you were offline. Saved quantity: %{quantity}"
+msgstr "Изменено, пока не было связи. Сохранённое количество: %{quantity}"
+
+#: lib/phoenix_kit_warehouse/web/line_keys.ex
+#, elixir-autogen, elixir-format
+msgid "Not restored: the field held no number. Saved quantity: %{quantity}"
+msgstr "Не восстановлено: в поле не было числа. Сохранённое количество: %{quantity}"

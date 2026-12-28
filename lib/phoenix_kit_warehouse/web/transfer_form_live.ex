@@ -109,6 +109,7 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
       |> assign(:lines, [])
       |> assign(:qty_redraw, %{})
       |> assign(:saved_qty, %{})
+      |> assign(:qty_notes, %{})
       |> assign(:note, "")
       |> assign(:names, %{})
       |> assign(:active_tab, :general)
@@ -508,7 +509,7 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
         &Map.put(&1, "transfer_quantity", qty)
       )
 
-    {:noreply, assign(socket, :lines, lines)}
+    {:noreply, socket |> assign(:lines, lines) |> LineKeys.clear_note(params["line"])}
   end
 
   def handle_event("recover_transfer_qty", params, socket) do
@@ -1159,6 +1160,7 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
               editable?={@editable?}
               saved={@saved_qty}
               redraw={@qty_redraw}
+              notes={@qty_notes}
             />
           </div>
         </div>
@@ -1253,6 +1255,7 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
   attr(:editable?, :boolean, required: true)
   attr(:saved, :map, required: true)
   attr(:redraw, :map, required: true)
+  attr(:notes, :map, required: true)
 
   defp transfer_lines_table(assigns) do
     ~H"""
@@ -1309,6 +1312,11 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
                       wrapper_class="inline-block w-24"
                       phx-debounce="blur"
                       phx-hook="InvEnterBlur"
+                    />
+                    <LineKeys.line_note
+                      id={"tr-qty-changed-#{key}"}
+                      note={@notes[key]}
+                      stored={@saved[key]}
                     />
                   </form>
                 <% else %>

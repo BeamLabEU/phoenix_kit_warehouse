@@ -9,10 +9,11 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
   what of such a form goes into the edit buffer.
   """
 
+  use Phoenix.Component
   use Gettext, backend: PhoenixKitWarehouse.Gettext
 
-  import Phoenix.Component, only: [assign: 3, update: 3]
   import Phoenix.LiveView, only: [put_flash: 3]
+  import PhoenixKitWeb.Components.Core.FormFieldError, only: [error: 1]
 
   alias PhoenixKitWarehouse.LineOptions
   alias PhoenixKitWarehouse.StockLedger
@@ -69,8 +70,46 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
   without the buffer (a tab switch, a save of another field) holds numbers the
   page does not show, and the next reconnect would take the shown ones for
   typed.
+
+  Writing or reading the buffer also ends the warnings at its lines.
   """
-  def assign_saved(socket, doc, field), do: assign(socket, :saved_qty, quantities(doc, field))
+  def assign_saved(socket, doc, field) do
+    assign(socket, saved_qty: quantities(doc, field), qty_notes: %{})
+  end
+
+  @doc "Ends the warning at a line: its quantity is the person's doing from now on."
+  def clear_note(socket, key), do: update(socket, :qty_notes, &Map.delete(&1, key))
+
+  @doc """
+  The warning at a line, inside its quantity form. `note` is `:changed` (somebody
+  else saved another quantity while the page was away, over which the person's
+  number now stands), `:emptied` (the field held no number, so nothing was
+  restored) or `nil`. The hidden field carries it over the next reconnect.
+  """
+  attr(:id, :string, required: true)
+  attr(:note, :atom, default: nil)
+  attr(:stored, :string, default: nil)
+
+  def line_note(assigns) do
+    ~H"""
+    <div :if={@note} id={@id} class="max-w-48 mx-auto text-left">
+      <input type="hidden" name="warned" value={@note} />
+      <.error>{note_text(@note, @stored)}</.error>
+    </div>
+    """
+  end
+
+  defp note_text(:changed, quantity) do
+    dgettext("default", "Changed while you were offline. Saved quantity: %{quantity}",
+      quantity: quantity
+    )
+  end
+
+  defp note_text(:emptied, quantity) do
+    dgettext("default", "Not restored: the field held no number. Saved quantity: %{quantity}",
+      quantity: quantity
+    )
+  end
 
   @doc "The DOM id of a line's quantity input; it changes when the input is to be drawn anew."
   @spec input_id(String.t(), String.t(), map()) :: String.t()
@@ -87,10 +126,12 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
   "saved" the quantity the old page's buffer was read from or had written.
 
   Another number than the saved one was typed by the person: `apply` puts it
-  into the edit buffer, the way the form's own event does. Anything else is left
-  alone, so an old quantity does not return over a newer one. Two lines of one
-  item and options cannot be told apart, so nothing is restored to them, and the
-  page says so.
+  into the edit buffer, the way the form's own event does, and the line says so
+  when the stored quantity is by now a third one. Anything else is left alone,
+  so an old quantity does not return over a newer one; a field with no number
+  where the stored one is not zero is said so at its line. Two lines of one item
+  and options cannot be told apart, so nothing is restored to them, and the page
+  says so.
 
   A field that may now show something other than the stored quantity gets a new
   id: LiveView does not redraw a focused field, yet updates "saved", so the next
@@ -103,7 +144,9 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
 
     cond do
       typed_by_person? && !twin?(stored, key) ->
-        apply.()
+        changed? = changed_meanwhile?(stored_quantity(doc, field, key), saved, typed, params)
+        {:noreply, socket} = apply.()
+        {:noreply, if(changed?, do: note(socket, key, :changed), else: socket)}
 
       typed_by_person? ->
         message =
@@ -115,17 +158,48 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
         {:noreply, socket |> put_flash(:error, message) |> redraw(key)}
 
       true ->
-        {:noreply, redraw_if_changed(socket, doc, key, field, params[field])}
+        socket = redraw_if_changed(socket, doc, key, field, params[field])
+
+        if emptied?(stored_quantity(doc, field, key), typed, saved, params),
+          do: {:noreply, note(socket, key, :emptied)},
+          else: {:noreply, socket}
     end
   end
 
   # A page with no document, or one opened before its lines had keys.
   def recover(socket, _doc, _params, _field, _apply), do: {:noreply, socket}
 
-  defp redraw_if_changed(socket, doc, key, field, shown) do
-    current = Map.get(quantities(doc, field), key)
+  defp stored_quantity(doc, field, key) do
+    case Map.get(quantities(doc, field), key) do
+      nil -> nil
+      quantity -> StockLedger.to_decimal(quantity)
+    end
+  end
 
-    if current && Decimal.equal?(StockLedger.to_decimal(current), StockLedger.to_decimal(shown)),
+  # The stored number is neither the one the old page had nor the typed one.
+  # A warning the old page showed stays while the two still differ.
+  defp changed_meanwhile?(nil, _saved, _typed, _params), do: false
+
+  defp changed_meanwhile?(current, saved, typed, params) do
+    !Decimal.equal?(current, typed) &&
+      (params["warned"] == "changed" || !Decimal.equal?(current, saved))
+  end
+
+  # No number in the field where the stored one is not zero: the person emptied
+  # it, or typed 0 and the field was cleared on focus.
+  defp emptied?(nil, _typed, _saved, _params), do: false
+
+  defp emptied?(current, typed, saved, params) do
+    lost_now? = is_nil(typed) && saved != nil && !Decimal.equal?(saved, 0)
+    !Decimal.equal?(current, 0) && (lost_now? || params["warned"] == "emptied")
+  end
+
+  defp note(socket, key, note), do: update(socket, :qty_notes, &Map.put(&1, key, note))
+
+  defp redraw_if_changed(socket, doc, key, field, shown) do
+    current = stored_quantity(doc, field, key)
+
+    if current && Decimal.equal?(current, StockLedger.to_decimal(shown)),
       do: socket,
       else: redraw(socket, key)
   end
