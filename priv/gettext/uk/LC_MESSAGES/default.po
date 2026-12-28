@@ -275,7 +275,7 @@ msgstr "Не вдалося створити папку з файлами. Сп�
 #: lib/phoenix_kit_warehouse/web/files_folder_error.ex
 #, elixir-autogen, elixir-format
 msgid "Could not link the files folder to this document. Try again, or contact an administrator."
-msgstr "Не вдалося прив’язати папку з файлами до цього документа. Спробуйте ще раз або зверніться до адміністратора."
+msgstr "Не вдалося прив'язати папку з файлами до цього документа. Спробуйте ще раз або зверніться до адміністратора."
 
 #: lib/phoenix_kit_warehouse/web/files_folder_error.ex
 #, elixir-autogen, elixir-format
