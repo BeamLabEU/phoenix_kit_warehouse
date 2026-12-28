@@ -94,29 +94,45 @@ defmodule PhoenixKitWarehouse.Web.FilesFolderErrorTest do
     end
   end
 
-  describe "guard/2" do
-    test "passes the result of the resolution through" do
-      assert FilesFolderError.guard(%GoodsIssue{uuid: @uuid}, fn -> {:ok, :folder} end) ==
-               {:ok, :folder}
+  describe "resolve_async/2" do
+    test "sends the form what the resolution returned" do
+      FilesFolderError.resolve_async(%GoodsIssue{uuid: @uuid}, fn -> {:ok, :folder} end)
+
+      assert_receive {:files_folder_result, {:ok, :folder}}
     end
 
-    for {label, fun, logged} <- [
-          {"a raise", quote(do: fn -> raise "private note" end), "raised RuntimeError"},
-          {"an Erlang error", quote(do: fn -> :erlang.error(:badarg) end),
-           "raised ArgumentError"},
-          {"an exit", quote(do: fn -> exit({:timeout, "private note"}) end), "exited"}
+    for {label, kind, logged} <- [
+          {"a raise", :raise, "raised ArgumentError"},
+          {"a match error", :match, "raised MatchError"},
+          {"an exit", :exit, "exited {:timeout, ...}"},
+          {"a throw", :throw, "threw"}
         ] do
-      test "turns #{label} into {:error, :raised} and logs no message text" do
-        {result, log} =
+      test "answers #{label} with {:error, :raised}, logging frames and no values" do
+        {_, log} =
           with_log(fn ->
-            FilesFolderError.guard(%GoodsIssue{uuid: @uuid}, unquote(fun))
+            FilesFolderError.resolve_async(%GoodsIssue{uuid: @uuid}, fn ->
+              {:ok, fail(unquote(kind))}
+            end)
+
+            assert_receive {:files_folder_result, {:error, :raised}}
           end)
 
-        assert result == {:error, :raised}
         assert log =~ unquote(logged)
         assert log =~ "PhoenixKitWarehouse.GoodsIssue #{@uuid}"
+        assert log =~ ~r/files_folder_error_test\.exs:\d+/
         refute log =~ "private note"
       end
     end
   end
+
+  # `String.to_integer/1` fails with the value among the arguments of the top
+  # frame, which is what a log line must not repeat. The tuples keep the calls
+  # out of tail position, so that the frame of this file stays on the stack.
+  defp fail(:raise), do: {:ok, String.to_integer(private_note())}
+  defp fail(:match), do: {:ok, :nothing = private_note()}
+  defp fail(:exit), do: {:ok, exit({:timeout, private_note()})}
+  defp fail(:throw), do: {:ok, throw(private_note())}
+
+  # Not a literal, so the compiler cannot see through it.
+  defp private_note, do: Enum.join(["private", "note"], " ")
 end

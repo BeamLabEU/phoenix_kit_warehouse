@@ -1334,17 +1334,11 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
         assign(socket, :files_folder_loading, true)
 
       true ->
-        lv_pid = self()
         transfer = socket.assigns.transfer
         user_uuid = socket.assigns.current_user && socket.assigns.current_user.uuid
 
-        Task.Supervisor.start_child(PhoenixKitWarehouse.TaskSupervisor, fn ->
-          result =
-            FilesFolderError.guard(transfer, fn ->
-              StorageFolders.ensure_for_transfer(transfer, user_uuid)
-            end)
-
-          send(lv_pid, {:files_folder_result, result})
+        FilesFolderError.resolve_async(transfer, fn ->
+          StorageFolders.ensure_for_transfer(transfer, user_uuid)
         end)
 
         assign(socket, :files_folder_loading, true)

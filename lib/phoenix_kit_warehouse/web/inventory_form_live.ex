@@ -368,17 +368,11 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLive do
         assign(socket, :files_folder_loading, true)
 
       true ->
-        lv_pid = self()
         doc = socket.assigns.doc
         user_uuid = socket.assigns.current_user && socket.assigns.current_user.uuid
 
-        Task.Supervisor.start_child(PhoenixKitWarehouse.TaskSupervisor, fn ->
-          result =
-            FilesFolderError.guard(doc, fn ->
-              StorageFolders.ensure_for_inventory(doc, user_uuid)
-            end)
-
-          send(lv_pid, {:files_folder_result, result})
+        FilesFolderError.resolve_async(doc, fn ->
+          StorageFolders.ensure_for_inventory(doc, user_uuid)
         end)
 
         assign(socket, :files_folder_loading, true)

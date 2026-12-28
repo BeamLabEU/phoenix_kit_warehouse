@@ -265,17 +265,11 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
         assign(socket, :files_folder_loading, true)
 
       true ->
-        lv_pid = self()
         issue = socket.assigns.issue
         user_uuid = socket.assigns.current_user && socket.assigns.current_user.uuid
 
-        Task.Supervisor.start_child(PhoenixKitWarehouse.TaskSupervisor, fn ->
-          result =
-            FilesFolderError.guard(issue, fn ->
-              StorageFolders.ensure_for_goods_issue(issue, user_uuid)
-            end)
-
-          send(lv_pid, {:files_folder_result, result})
+        FilesFolderError.resolve_async(issue, fn ->
+          StorageFolders.ensure_for_goods_issue(issue, user_uuid)
         end)
 
         assign(socket, :files_folder_loading, true)

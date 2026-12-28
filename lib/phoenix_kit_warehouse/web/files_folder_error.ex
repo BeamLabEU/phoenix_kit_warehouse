@@ -1,33 +1,54 @@
 defmodule PhoenixKitWarehouse.Web.FilesFolderError do
   @moduledoc false
-  # What the six document forms do when `StorageFolders.ensure_for_*/2`
-  # fails: stop the spinner, say something readable and log the reason for the
-  # operator. The call runs in a task, so `guard/2` turns a crash into an
-  # answer; without one the form would spin forever.
+  # How the six document forms open a document's files folder
+  # (`StorageFolders.ensure_for_*/2`) and what they do when it fails: stop the
+  # spinner, say something readable and log the reason for the operator. The
+  # call runs in a task, and a crash there must still answer the form, or it
+  # would spin forever.
 
   use Gettext, backend: PhoenixKitWarehouse.Gettext
 
   import Phoenix.Component, only: [assign: 3]
   import Phoenix.LiveView, only: [put_flash: 3]
 
+  alias PhoenixKitWarehouse.FailureLog
+
   require Logger
 
+  # Enough to get past Ecto's own frames to the line of this package.
+  @frames 8
+
   @doc """
-  Runs `resolve`, the folder resolution of `document`, and returns its answer,
-  or `{:error, :raised}` when it raised or exited. Only the exception module is
-  logged: its message may quote the document.
+  Runs `resolve`, the folder resolution of `document`, in a task and sends the
+  calling form `{:files_folder_result, result}`: what `resolve` returned, or
+  `{:error, :raised}` when it raised, exited or threw. The log gets the kind of
+  the failure and its frames, not the values: they may quote the document.
   """
-  def guard(document, resolve) do
-    resolve.()
-  rescue
-    exception -> crashed(document, "raised #{inspect(exception.__struct__)}")
-  catch
-    :exit, _reason -> crashed(document, "exited")
+  def resolve_async(document, resolve) do
+    form = self()
+
+    Task.Supervisor.start_child(PhoenixKitWarehouse.TaskSupervisor, fn ->
+      send(form, {:files_folder_result, guard(document, resolve)})
+    end)
   end
 
-  defp crashed(%schema{uuid: uuid}, what) do
+  defp guard(document, resolve) do
+    resolve.()
+  rescue
+    exception ->
+      crashed(document, "raised #{FailureLog.kind(exception)}", __STACKTRACE__)
+  catch
+    :exit, reason ->
+      crashed(document, "exited #{FailureLog.kind(reason)}", __STACKTRACE__)
+
+    :throw, _value ->
+      crashed(document, "threw", __STACKTRACE__)
+  end
+
+  defp crashed(%schema{uuid: uuid}, what, stacktrace) do
     Logger.warning(
-      "[PhoenixKitWarehouse] the files folder task of #{inspect(schema)} #{uuid} #{what}"
+      "[PhoenixKitWarehouse] the files folder task of #{inspect(schema)} #{uuid} " <>
+        "#{what} at #{FailureLog.where(stacktrace, @frames)}"
     )
 
     {:error, :raised}

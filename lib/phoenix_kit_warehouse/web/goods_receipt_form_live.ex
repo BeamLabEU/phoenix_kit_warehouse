@@ -292,17 +292,11 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
         assign(socket, :files_folder_loading, true)
 
       true ->
-        lv_pid = self()
         receipt = socket.assigns.receipt
         user_uuid = socket.assigns.current_user && socket.assigns.current_user.uuid
 
-        Task.Supervisor.start_child(PhoenixKitWarehouse.TaskSupervisor, fn ->
-          result =
-            FilesFolderError.guard(receipt, fn ->
-              StorageFolders.ensure_for_goods_receipt(receipt, user_uuid)
-            end)
-
-          send(lv_pid, {:files_folder_result, result})
+        FilesFolderError.resolve_async(receipt, fn ->
+          StorageFolders.ensure_for_goods_receipt(receipt, user_uuid)
         end)
 
         assign(socket, :files_folder_loading, true)
