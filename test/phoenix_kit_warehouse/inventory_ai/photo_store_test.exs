@@ -61,7 +61,7 @@ defmodule PhoenixKitWarehouse.InventoryAI.PhotoStoreTest do
     end
 
     defp assert_logged(log, doc, line) do
-      assert log =~ "a photo of stocktake #{doc.uuid} could not be stored #{line}"
+      assert log =~ "a photo of stocktake #{doc.uuid} could not be stored#{line}"
       refute log =~ "private note"
     end
 
@@ -74,7 +74,7 @@ defmodule PhoenixKitWarehouse.InventoryAI.PhotoStoreTest do
       {result, log} = refused(ctx.doc, Ecto.UUID.generate())
 
       assert result == {:error, :create_folder_failed}
-      assert_logged(log, ctx.doc, "(folder): :create_folder_failed")
+      assert_logged(log, ctx.doc, " (folder): :create_folder_failed")
     end
 
     test "when no bucket is enabled", ctx do
@@ -83,7 +83,7 @@ defmodule PhoenixKitWarehouse.InventoryAI.PhotoStoreTest do
       {result, log} = refused(ctx.doc, ctx.user)
 
       assert result == {:error, :no_buckets_configured}
-      assert_logged(log, ctx.doc, "(file): :no_buckets_configured")
+      assert_logged(log, ctx.doc, " (file): :no_buckets_configured")
     end
 
     test "when no bucket takes the file", ctx do
@@ -93,7 +93,7 @@ defmodule PhoenixKitWarehouse.InventoryAI.PhotoStoreTest do
       {result, log} = refused(ctx.doc, ctx.user)
 
       assert result == {:error, "Failed to store file in any bucket"}
-      assert_logged(log, ctx.doc, "(file): Failed to store file in any bucket")
+      assert_logged(log, ctx.doc, " (file): Failed to store file in any bucket")
     end
 
     test "with the errors of a refused file row, not its values", ctx do
@@ -102,7 +102,7 @@ defmodule PhoenixKitWarehouse.InventoryAI.PhotoStoreTest do
       {result, log} = refused(doc, Ecto.UUID.generate())
 
       assert {:error, %Ecto.Changeset{}} = result
-      assert_logged(log, doc, "(file): [user_uuid:")
+      assert_logged(log, doc, " (file): [user_uuid:")
     end
 
     test "when the document's folder is in the trash", ctx do
@@ -115,7 +115,17 @@ defmodule PhoenixKitWarehouse.InventoryAI.PhotoStoreTest do
       {result, log} = refused(doc, ctx.user)
 
       assert result == {:error, :folder_unavailable}
-      assert_logged(log, doc, "(link): :folder_unavailable")
+      assert_logged(log, doc, " (link): :folder_unavailable")
+    end
+
+    test "when storing it raises, with where it failed", ctx do
+      gone = %{upload() | path: "/nonexistent/private note", client_name: "private note.heic"}
+
+      {result, log} = with_log(fn -> InventoryAI.store_photo(ctx.doc, gone, ctx.user) end)
+
+      assert result == {:error, :not_stored}
+      assert_logged(log, ctx.doc, ": raised File.Error at ")
+      assert log =~ ~r/inventory_ai\/photos\.ex:\d+/
     end
 
     # Core puts an inspected exception after the colon, and that may quote

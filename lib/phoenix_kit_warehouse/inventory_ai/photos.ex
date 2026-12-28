@@ -19,11 +19,15 @@ defmodule PhoenixKitWarehouse.InventoryAI.Photos do
   alias PhoenixKit.Modules.Storage
   alias PhoenixKit.Modules.Storage.ImageProcessor
   alias PhoenixKit.Users.Auth
+  alias PhoenixKitWarehouse.FailureLog
   alias PhoenixKitWarehouse.InventoryDocument
   alias PhoenixKitWarehouse.StorageFolders
 
   @max_edge 2000
   @max_total_bytes 80_000_000
+
+  # Enough to get past the library frames to the line of this package.
+  @frames 8
 
   @type prepared :: %{
           images: [%{data: binary(), content_type: String.t()}],
@@ -114,15 +118,19 @@ defmodule PhoenixKitWarehouse.InventoryAI.Photos do
     end
   rescue
     exception ->
-      Logger.warning(
-        "[inventory ai] a photo could not be stored: #{inspect(exception.__struct__)}"
-      )
-
-      {:error, :not_stored}
+      store_crashed(doc, "raised #{FailureLog.kind(exception)}", __STACKTRACE__)
   catch
-    :exit, _reason ->
-      Logger.warning("[inventory ai] a photo could not be stored: exit")
-      {:error, :not_stored}
+    :exit, reason ->
+      store_crashed(doc, "exited #{FailureLog.kind(reason)}", __STACKTRACE__)
+  end
+
+  defp store_crashed(doc, what, stacktrace) do
+    Logger.warning(
+      "[inventory ai] a photo of stocktake #{doc.uuid} could not be stored: " <>
+        "#{what} at #{FailureLog.where(stacktrace, @frames)}"
+    )
+
+    {:error, :not_stored}
   end
 
   @doc false
