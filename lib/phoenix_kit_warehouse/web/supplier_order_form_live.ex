@@ -44,6 +44,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
 
   alias PhoenixKitWarehouse.Web.Components.LineExplanations
 
+  alias PhoenixKitWarehouse.Web.FilesFolderError
   alias PhoenixKitWarehouse.Web.TrashActions
   alias PhoenixKitWarehouse.Web.TrashMessages
 
@@ -334,13 +335,11 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
         assign(socket, :files_folder_loading, true)
 
       true ->
-        lv_pid = self()
         order = socket.assigns.order
         user_uuid = socket.assigns.current_user && socket.assigns.current_user.uuid
 
-        Task.Supervisor.start_child(PhoenixKitWarehouse.TaskSupervisor, fn ->
-          result = StorageFolders.ensure_for_supplier_order(order, user_uuid)
-          send(lv_pid, {:files_folder_result, result})
+        FilesFolderError.resolve_async(order, fn ->
+          StorageFolders.ensure_for_supplier_order(order, user_uuid)
         end)
 
         assign(socket, :files_folder_loading, true)
@@ -910,13 +909,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
   end
 
   def handle_info({:files_folder_result, {:error, reason}}, socket) do
-    {:noreply,
-     socket
-     |> assign(:files_folder_loading, false)
-     |> put_flash(
-       :error,
-       dgettext("default", "Could not open files folder: %{reason}", reason: inspect(reason))
-     )}
+    {:noreply, FilesFolderError.put(socket, socket.assigns.order, reason)}
   end
 
   def handle_info({:comments_updated, _payload}, socket) do

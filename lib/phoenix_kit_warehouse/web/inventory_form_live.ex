@@ -39,6 +39,7 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLive do
   alias PhoenixKitWarehouse.StockLedger
   alias PhoenixKitWarehouse.StorageFolders
   alias PhoenixKitWarehouse.Web.Components.{CommentsPanel, TrashAction, WarehouseBrowser}
+  alias PhoenixKitWarehouse.Web.FilesFolderError
   alias PhoenixKitWarehouse.Web.{InventoryAIPanel, ItemSelectorScope, TrashActions, TrashMessages}
 
   alias PhoenixKit.Users.Auth
@@ -367,13 +368,11 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLive do
         assign(socket, :files_folder_loading, true)
 
       true ->
-        lv_pid = self()
         doc = socket.assigns.doc
         user_uuid = socket.assigns.current_user && socket.assigns.current_user.uuid
 
-        Task.Supervisor.start_child(PhoenixKitWarehouse.TaskSupervisor, fn ->
-          result = StorageFolders.ensure_for_inventory(doc, user_uuid)
-          send(lv_pid, {:files_folder_result, result})
+        FilesFolderError.resolve_async(doc, fn ->
+          StorageFolders.ensure_for_inventory(doc, user_uuid)
         end)
 
         assign(socket, :files_folder_loading, true)
@@ -837,13 +836,7 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLive do
   end
 
   def handle_info({:files_folder_result, {:error, reason}}, socket) do
-    {:noreply,
-     socket
-     |> assign(:files_folder_loading, false)
-     |> put_flash(
-       :error,
-       dgettext("default", "Could not open files folder: %{reason}", reason: inspect(reason))
-     )}
+    {:noreply, FilesFolderError.put(socket, socket.assigns.doc, reason)}
   end
 
   def handle_info({:comments_updated, _payload}, socket) do

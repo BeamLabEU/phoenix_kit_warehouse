@@ -576,4 +576,55 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLiveTest do
       assert html =~ "GI Site A"
     end
   end
+
+  # ---------------------------------------------------------------------------
+  # Files tab: the folder task fails
+  # ---------------------------------------------------------------------------
+
+  defmodule VanishingDocumentHook do
+    @moduledoc false
+    # Runs inside the folder task: the issue is gone by the time its folder is
+    # saved on it, so the write raises `Ecto.StaleEntryError`.
+    def parent(:goods_issue, _actor) do
+      Repo.delete_all(GoodsIssue)
+      nil
+    end
+  end
+
+  test "a raise in the folder task ends the loading and flashes", %{conn: conn} do
+    Application.put_env(
+      :phoenix_kit_warehouse,
+      :storage_parent_folder,
+      {VanishingDocumentHook, :parent}
+    )
+
+    on_exit(fn -> Application.delete_env(:phoenix_kit_warehouse, :storage_parent_folder) end)
+
+    conn = log_in_admin(conn, create_admin_user())
+    issue = create_draft()
+
+    {html, log} =
+      ExUnit.CaptureLog.with_log(fn ->
+        {:ok, view, _html} =
+          live(conn, Routes.path("/admin/warehouse/goods-issues/#{issue.uuid}/files"))
+
+        await_folder_task()
+        render(view)
+      end)
+
+    assert html =~ "Could not open the files folder."
+
+    refute html =~ "Loading files..."
+    assert log =~ "raised Ecto.StaleEntryError"
+    assert log =~ ~r/storage_folders\.ex:\d+/
+  end
+
+  # The task sends the form its answer before it exits, so once it is gone the
+  # next render includes that answer.
+  defp await_folder_task do
+    for pid <- Task.Supervisor.children(PhoenixKitWarehouse.TaskSupervisor) do
+      ref = Process.monitor(pid)
+      assert_receive {:DOWN, ^ref, :process, ^pid, _reason}, 5_000
+    end
+  end
 end

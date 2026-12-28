@@ -35,6 +35,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
   alias PhoenixKitWarehouse.StorageFolders
   alias PhoenixKitWarehouse.SupplierOrders
   alias PhoenixKitWarehouse.Web.Components.{CommentsPanel, TrashAction, WarehouseBrowser}
+  alias PhoenixKitWarehouse.Web.FilesFolderError
   alias PhoenixKitWarehouse.Web.{TrashActions, TrashMessages}
 
   alias PhoenixKit.Utils.Routes
@@ -291,13 +292,11 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
         assign(socket, :files_folder_loading, true)
 
       true ->
-        lv_pid = self()
         receipt = socket.assigns.receipt
         user_uuid = socket.assigns.current_user && socket.assigns.current_user.uuid
 
-        Task.Supervisor.start_child(PhoenixKitWarehouse.TaskSupervisor, fn ->
-          result = StorageFolders.ensure_for_goods_receipt(receipt, user_uuid)
-          send(lv_pid, {:files_folder_result, result})
+        FilesFolderError.resolve_async(receipt, fn ->
+          StorageFolders.ensure_for_goods_receipt(receipt, user_uuid)
         end)
 
         assign(socket, :files_folder_loading, true)
@@ -893,13 +892,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
   end
 
   def handle_info({:files_folder_result, {:error, reason}}, socket) do
-    {:noreply,
-     socket
-     |> assign(:files_folder_loading, false)
-     |> put_flash(
-       :error,
-       dgettext("default", "Could not open files folder: %{reason}", reason: inspect(reason))
-     )}
+    {:noreply, FilesFolderError.put(socket, socket.assigns.receipt, reason)}
   end
 
   def handle_info({:comments_updated, _payload}, socket) do

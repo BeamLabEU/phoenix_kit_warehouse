@@ -267,15 +267,20 @@ msgstr "Contains..."
 msgid "Correction saved"
 msgstr "Correction saved"
 
-#: lib/phoenix_kit_warehouse/web/goods_issue_form_live.ex:636
-#: lib/phoenix_kit_warehouse/web/goods_receipt_form_live.ex:802
-#: lib/phoenix_kit_warehouse/web/internal_order_form_live.ex:681
-#: lib/phoenix_kit_warehouse/web/inventory_form_live.ex:691
-#: lib/phoenix_kit_warehouse/web/supplier_order_form_live.ex:731
-#: lib/phoenix_kit_warehouse/web/transfer_form_live.ex:632
+#: lib/phoenix_kit_warehouse/web/files_folder_error.ex
 #, elixir-autogen, elixir-format
-msgid "Could not open files folder: %{reason}"
-msgstr "Could not open files folder: %{reason}"
+msgid "Could not create the files folder. Try again, or contact an administrator."
+msgstr "Could not create the files folder. Try again, or contact an administrator."
+
+#: lib/phoenix_kit_warehouse/web/files_folder_error.ex
+#, elixir-autogen, elixir-format
+msgid "Could not link the files folder to this document. Try again, or contact an administrator."
+msgstr "Could not link the files folder to this document. Try again, or contact an administrator."
+
+#: lib/phoenix_kit_warehouse/web/files_folder_error.ex
+#, elixir-autogen, elixir-format
+msgid "Could not open the files folder. Try again, or contact an administrator."
+msgstr "Could not open the files folder. Try again, or contact an administrator."
 
 #: lib/phoenix_kit_warehouse/web/inventory_form_live.ex:1009
 #, elixir-autogen, elixir-format

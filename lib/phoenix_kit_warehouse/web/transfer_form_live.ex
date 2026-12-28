@@ -66,6 +66,7 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
   }
 
   alias PhoenixKitWarehouse.Web.Components.LineOptionsText
+  alias PhoenixKitWarehouse.Web.FilesFolderError
   alias PhoenixKitWarehouse.Web.{ItemSelectorScope, TrashActions, TrashMessages}
 
   # Events that change the transfer or its links. A transfer in the trash
@@ -743,13 +744,7 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
   end
 
   def handle_info({:files_folder_result, {:error, reason}}, socket) do
-    {:noreply,
-     socket
-     |> assign(:files_folder_loading, false)
-     |> put_flash(
-       :error,
-       dgettext("default", "Could not open files folder: %{reason}", reason: inspect(reason))
-     )}
+    {:noreply, FilesFolderError.put(socket, socket.assigns.transfer, reason)}
   end
 
   def handle_info({:comments_updated, _payload}, socket) do
@@ -1339,13 +1334,11 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
         assign(socket, :files_folder_loading, true)
 
       true ->
-        lv_pid = self()
         transfer = socket.assigns.transfer
         user_uuid = socket.assigns.current_user && socket.assigns.current_user.uuid
 
-        Task.Supervisor.start_child(PhoenixKitWarehouse.TaskSupervisor, fn ->
-          result = StorageFolders.ensure_for_transfer(transfer, user_uuid)
-          send(lv_pid, {:files_folder_result, result})
+        FilesFolderError.resolve_async(transfer, fn ->
+          StorageFolders.ensure_for_transfer(transfer, user_uuid)
         end)
 
         assign(socket, :files_folder_loading, true)
