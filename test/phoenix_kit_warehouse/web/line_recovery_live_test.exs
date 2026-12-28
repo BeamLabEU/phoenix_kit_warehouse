@@ -53,7 +53,8 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
       event: "set_required_qty",
       create: &InternalOrders.create_internal_order(%{location_uuid: @location, lines: &1}),
       get: &InternalOrders.get_internal_order!/1,
-      save: &InternalOrders.update_draft(&1, %{lines: &2})
+      save: &InternalOrders.update_draft(&1, %{lines: &2}),
+      trash: &InternalOrders.soft_delete_internal_order/2
     }
   end
 
@@ -65,7 +66,8 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
       event: "set_transfer_qty",
       create: &Transfers.create_transfer(%{lines: &1}),
       get: &Transfers.get_transfer!/1,
-      save: &Transfers.update_draft(&1, %{lines: &2})
+      save: &Transfers.update_draft(&1, %{lines: &2}),
+      trash: &Transfers.soft_delete_transfer/2
     }
   end
 
@@ -77,7 +79,8 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
       event: "set_issued_qty",
       create: &GoodsIssues.create_goods_issue(%{location_uuid: @location, lines: &1}),
       get: &GoodsIssues.get_goods_issue!/1,
-      save: &GoodsIssues.update_draft(&1, %{lines: &2})
+      save: &GoodsIssues.update_draft(&1, %{lines: &2}),
+      trash: &GoodsIssues.soft_delete/2
     }
   end
 
@@ -89,7 +92,8 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
       event: "set_received_qty",
       create: &GoodsReceipts.create_goods_receipt(%{location_uuid: @location, lines: &1}),
       get: &GoodsReceipts.get_goods_receipt!/1,
-      save: &GoodsReceipts.update_draft(&1, %{lines: &2})
+      save: &GoodsReceipts.update_draft(&1, %{lines: &2}),
+      trash: &GoodsReceipts.soft_delete/2
     }
   end
 
@@ -112,7 +116,8 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
           lines: &1
         }),
       get: &SupplierOrders.get_supplier_order!/1,
-      save: &SupplierOrders.update_draft(&1, %{lines: &2})
+      save: &SupplierOrders.update_draft(&1, %{lines: &2}),
+      trash: &SupplierOrders.soft_delete_supplier_order/2
     }
   end
 
@@ -145,6 +150,12 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
     for line <- doc.get.(doc.record.uuid).lines do
       {line["item_uuid"], StockLedger.format_quantity(line[doc.field])}
     end
+  end
+
+  # A recovery event made up by hand, as a typed number would look.
+  defp forge_recovery(view, doc, item) do
+    event = String.replace_prefix(doc.event, "set_", "recover_")
+    render_hook(view, event, %{"line" => item, "saved" => "1", doc.field => "9"})
   end
 
   defp save(view) do
@@ -278,6 +289,18 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
         assert stored(doc) == [{item, "2"}]
       end
 
+      test "writes nothing to a document in the trash", %{conn: conn, admin: admin} do
+        doc = draft(@kind, ["1"])
+        [a] = doc.items
+        {:ok, _} = doc.trash.(doc.record, admin.uuid)
+        {:ok, view, _html} = live(conn, doc.path)
+        lines = :sys.get_state(view.pid).socket.assigns.lines
+
+        assert forge_recovery(view, doc, a) =~ "trash"
+        assert :sys.get_state(view.pid).socket.assigns.lines == lines
+        assert stored(doc) == [{a, "1"}]
+      end
+
       test "changes nothing for a line that is not there", %{conn: conn} do
         doc = draft(@kind, ["1"])
         [a] = doc.items
@@ -382,6 +405,10 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
     reconnect(old, view)
 
     refute has_element?(view, ~s(form[phx-change="#{doc.event}"]))
+
+    forge_recovery(view, doc, a)
+    save(view)
+
     assert stored(doc) == [{a, "1"}]
 
     assert [%{quantity: left}] = StockLedger.stock_for_items_at_location([a], @location)
