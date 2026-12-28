@@ -55,7 +55,6 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
   alias PhoenixKitWarehouse.InternalOrders
   alias PhoenixKitWarehouse.StockLedger
   alias PhoenixKitWarehouse.StorageFolders
-  alias PhoenixKitWarehouse.Web.FilesFolderError
   alias PhoenixKitWarehouse.Transfer
   alias PhoenixKitWarehouse.Transfers
 
@@ -67,6 +66,7 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
   }
 
   alias PhoenixKitWarehouse.Web.Components.LineOptionsText
+  alias PhoenixKitWarehouse.Web.FilesFolderError
   alias PhoenixKitWarehouse.Web.{ItemSelectorScope, TrashActions, TrashMessages}
 
   # Events that change the transfer or its links. A transfer in the trash

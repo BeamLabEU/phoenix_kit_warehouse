@@ -35,7 +35,6 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
   alias PhoenixKitWarehouse.InternalOrders
   alias PhoenixKitWarehouse.StockLedger
   alias PhoenixKitWarehouse.StorageFolders
-  alias PhoenixKitWarehouse.Web.FilesFolderError
   alias PhoenixKitWarehouse.SupplierOrders
 
   alias PhoenixKitWarehouse.Web.Components.{
@@ -49,6 +48,7 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
   alias PhoenixKitWarehouse.Web.Components.LineExplanations
 
   alias PhoenixKitWarehouse.Web.Components.LineOptionsText
+  alias PhoenixKitWarehouse.Web.FilesFolderError
   alias PhoenixKitWarehouse.Web.ItemSelectorScope
   alias PhoenixKitWarehouse.Web.SupplierOrderPreview, as: Preview
   alias PhoenixKitWarehouse.Web.TrashActions

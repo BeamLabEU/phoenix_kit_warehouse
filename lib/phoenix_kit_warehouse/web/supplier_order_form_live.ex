@@ -33,7 +33,6 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
   alias PhoenixKitWarehouse.GoodsReceipts
   alias PhoenixKitWarehouse.StockLedger
   alias PhoenixKitWarehouse.StorageFolders
-  alias PhoenixKitWarehouse.Web.FilesFolderError
   alias PhoenixKitWarehouse.SupplierOrders
 
   alias PhoenixKitWarehouse.Web.Components.{
@@ -45,6 +44,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
 
   alias PhoenixKitWarehouse.Web.Components.LineExplanations
 
+  alias PhoenixKitWarehouse.Web.FilesFolderError
   alias PhoenixKitWarehouse.Web.TrashActions
   alias PhoenixKitWarehouse.Web.TrashMessages
 
