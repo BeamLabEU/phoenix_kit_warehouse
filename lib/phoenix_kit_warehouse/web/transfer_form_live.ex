@@ -108,6 +108,7 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
       |> assign(:transfer, nil)
       |> assign(:lines, [])
       |> assign(:qty_redraw, %{})
+      |> assign(:saved_qty, %{})
       |> assign(:note, "")
       |> assign(:names, %{})
       |> assign(:active_tab, :general)
@@ -253,6 +254,7 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
   defp assign_edit_buffer(socket, transfer, locale) do
     socket
     |> assign(:lines, transfer.lines)
+    |> LineKeys.assign_saved(transfer, "transfer_quantity")
     |> assign(:note, transfer.note || "")
     |> assign(:names, build_names_map(transfer.lines, locale))
   end
@@ -549,6 +551,7 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
             {:noreply,
              socket
              |> assign(:transfer, updated_transfer)
+             |> LineKeys.assign_saved(updated_transfer, "transfer_quantity")
              |> put_flash(:info, dgettext("default", "Draft saved"))}
 
           {:error, :deleted} ->
@@ -576,13 +579,24 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
     save_attrs = %{note: socket.assigns.note, lines: socket.assigns.lines}
     transfer = socket.assigns.transfer
 
-    with {:ok, saved_transfer} <- ensure_saved(transfer, save_attrs),
-         {:ok, _shipped_transfer} <- Transfers.ship_transfer(saved_transfer, user_uuid) do
-      {:noreply,
-       socket
-       |> put_flash(:info, dgettext("default", "Transfer shipped — stock updated at source"))
-       |> push_navigate(to: Routes.path("/admin/warehouse/transfers"))}
-    else
+    # What the save wrote stays written when the post is refused.
+    {socket, result} =
+      case ensure_saved(transfer, save_attrs) do
+        {:ok, saved_transfer} ->
+          {LineKeys.assign_saved(socket, saved_transfer, "transfer_quantity"),
+           Transfers.ship_transfer(saved_transfer, user_uuid)}
+
+        error ->
+          {socket, error}
+      end
+
+    case result do
+      {:ok, _shipped_transfer} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, dgettext("default", "Transfer shipped — stock updated at source"))
+         |> push_navigate(to: Routes.path("/admin/warehouse/transfers"))}
+
       {:error, :not_draft} ->
         {:noreply, put_flash(socket, :error, dgettext("default", "Document is already shipped"))}
 
@@ -1143,7 +1157,7 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
               lines={@lines}
               names={@names}
               editable?={@editable?}
-              saved={LineKeys.quantities(@transfer, "transfer_quantity")}
+              saved={@saved_qty}
               redraw={@qty_redraw}
             />
           </div>

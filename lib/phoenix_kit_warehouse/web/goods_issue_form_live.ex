@@ -66,6 +66,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
       |> assign(:issue, nil)
       |> assign(:lines, [])
       |> assign(:qty_redraw, %{})
+      |> assign(:saved_qty, %{})
       |> assign(:redraw, nil)
       |> assign(:note, "")
       |> assign(:active_tab, :general)
@@ -203,6 +204,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
   defp assign_edit_buffer(socket, issue) do
     socket
     |> assign(:lines, issue.lines)
+    |> LineKeys.assign_saved(issue, "issued_quantity")
     |> assign(:note, issue.note || "")
   end
 
@@ -448,6 +450,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
             {:noreply,
              socket
              |> assign(:issue, updated_issue)
+             |> LineKeys.assign_saved(updated_issue, "issued_quantity")
              |> put_flash(:info, dgettext("default", "Draft saved"))}
 
           {:error, :deleted} ->
@@ -479,13 +482,24 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
 
     issue = socket.assigns.issue
 
-    with {:ok, saved_issue} <- ensure_saved(issue, save_attrs),
-         {:ok, _posted_issue} <- GoodsIssues.post_goods_issue(saved_issue, user_uuid) do
-      {:noreply,
-       socket
-       |> put_flash(:info, dgettext("default", "Goods issue posted — stock updated"))
-       |> push_navigate(to: Routes.path("/admin/warehouse/goods-issues"))}
-    else
+    # What the save wrote stays written when the post is refused.
+    {socket, result} =
+      case ensure_saved(issue, save_attrs) do
+        {:ok, saved_issue} ->
+          {LineKeys.assign_saved(socket, saved_issue, "issued_quantity"),
+           GoodsIssues.post_goods_issue(saved_issue, user_uuid)}
+
+        error ->
+          {socket, error}
+      end
+
+    case result do
+      {:ok, _posted_issue} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, dgettext("default", "Goods issue posted — stock updated"))
+         |> push_navigate(to: Routes.path("/admin/warehouse/goods-issues"))}
+
       {:error, :not_draft} ->
         {:noreply, put_flash(socket, :error, dgettext("default", "Document is already posted"))}
 
@@ -675,6 +689,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
           socket
           |> assign(:issue, updated_issue)
           |> assign(:lines, updated_issue.lines)
+          |> LineKeys.assign_saved(updated_issue, "issued_quantity")
           |> assign(:refs_by_kind, refs_by_kind(updated_issue))
           |> assign(:sub_order_ref, sub_order_ref)
           |> assign(:internal_order_ref, internal_order_ref)
@@ -1146,7 +1161,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
               lines={@lines}
               posted?={@read_only?}
               on_hand_map={@on_hand_map}
-              saved={LineKeys.quantities(@issue, "issued_quantity")}
+              saved={@saved_qty}
               redraw={@qty_redraw}
             />
           </div>

@@ -81,6 +81,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
       |> assign(:order, nil)
       |> assign(:lines, [])
       |> assign(:qty_redraw, %{})
+      |> assign(:saved_qty, %{})
       |> assign(:note, "")
       |> assign(:draft_version, nil)
       |> assign(:active_tab, :general)
@@ -243,6 +244,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
   defp assign_edit_buffer(socket, order) do
     socket
     |> assign(:lines, order.lines)
+    |> LineKeys.assign_saved(order, "ordered_quantity")
     |> assign(:note, order.note || "")
     |> assign(:draft_version, SupplierOrders.draft_version(order))
   end
@@ -443,6 +445,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
             {:noreply,
              socket
              |> assign_written(updated_order)
+             |> LineKeys.assign_saved(updated_order, "ordered_quantity")
              |> assign(:supplier_name, supplier_name)}
 
           {:error, :deleted} ->
@@ -511,6 +514,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
         {:noreply,
          socket
          |> assign_written(updated_order)
+         |> LineKeys.assign_saved(updated_order, "ordered_quantity")
          |> assign(:lines, lines)
          |> put_flash(:info, dgettext("default", "10% reserve applied"))}
 
@@ -557,6 +561,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
             {:noreply,
              socket
              |> assign_written(updated_order)
+             |> LineKeys.assign_saved(updated_order, "ordered_quantity")
              |> put_flash(:info, dgettext("default", "Draft saved"))}
 
           {:error, :deleted} ->
@@ -595,7 +600,10 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
       # Posted is the version the save wrote: whatever got appended between
       # the two transactions is not posted unseen.
       {:ok, saved_order, version} ->
-        socket = assign_written(socket, saved_order)
+        socket =
+          socket
+          |> assign_written(saved_order)
+          |> LineKeys.assign_saved(saved_order, "ordered_quantity")
 
         case SupplierOrders.post_supplier_order(saved_order, user_uuid, expected_version: version) do
           {:ok, _posted_order} ->
@@ -845,6 +853,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
              socket
              |> assign_written(updated_order)
              |> assign(:lines, updated_order.lines)
+             |> LineKeys.assign_saved(updated_order, "ordered_quantity")
              |> assign(:source_refs, source_refs)
              |> assign(:show_source_picker, false)
              |> assign(:source_picker_selected, [])
@@ -1275,7 +1284,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
               lines={@lines}
               posted?={@read_only?}
               received_summary={@received_summary}
-              saved={LineKeys.quantities(@order, "ordered_quantity")}
+              saved={@saved_qty}
               redraw={@qty_redraw}
             />
             <LineExplanations.explanations

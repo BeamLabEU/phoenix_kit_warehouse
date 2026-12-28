@@ -70,6 +70,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
       |> assign(:receipt, nil)
       |> assign(:lines, [])
       |> assign(:qty_redraw, %{})
+      |> assign(:saved_qty, %{})
       |> assign(:note, "")
       |> assign(:active_tab, :general)
       |> assign(:files_scope_folder_uuid, nil)
@@ -210,6 +211,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
   defp assign_edit_buffer(socket, receipt) do
     socket
     |> assign(:lines, receipt.lines)
+    |> LineKeys.assign_saved(receipt, "received_quantity")
     |> assign(:note, receipt.note || "")
   end
 
@@ -401,6 +403,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
          socket
          |> assign(:receipt, updated_receipt)
          |> assign(:lines, lines)
+         |> LineKeys.assign_saved(updated_receipt, "received_quantity")
          |> put_flash(:info, dgettext("default", "All quantities set to ordered"))}
 
       {:error, :deleted} ->
@@ -559,6 +562,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
           socket
           |> assign(:receipt, updated_receipt)
           |> assign(:lines, updated_receipt.lines)
+          |> LineKeys.assign_saved(updated_receipt, "received_quantity")
           |> assign(:refs_by_kind, refs_by_kind(updated_receipt))
           |> assign(:show_source_picker, false)
           |> assign(:source_picker_selected_uuids, [])
@@ -695,6 +699,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
             {:noreply,
              socket
              |> assign(:receipt, updated_receipt)
+             |> LineKeys.assign_saved(updated_receipt, "received_quantity")
              |> put_flash(:info, dgettext("default", "Draft saved"))}
 
           {:error, :deleted} ->
@@ -726,13 +731,24 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
 
     receipt = socket.assigns.receipt
 
-    with {:ok, saved_receipt} <- ensure_saved(receipt, save_attrs),
-         {:ok, _posted_receipt} <- GoodsReceipts.post_goods_receipt(saved_receipt, user_uuid) do
-      {:noreply,
-       socket
-       |> put_flash(:info, dgettext("default", "Goods receipt posted — stock updated"))
-       |> push_navigate(to: Routes.path("/admin/warehouse/goods-receipts"))}
-    else
+    # What the save wrote stays written when the post is refused.
+    {socket, result} =
+      case ensure_saved(receipt, save_attrs) do
+        {:ok, saved_receipt} ->
+          {LineKeys.assign_saved(socket, saved_receipt, "received_quantity"),
+           GoodsReceipts.post_goods_receipt(saved_receipt, user_uuid)}
+
+        error ->
+          {socket, error}
+      end
+
+    case result do
+      {:ok, _posted_receipt} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, dgettext("default", "Goods receipt posted — stock updated"))
+         |> push_navigate(to: Routes.path("/admin/warehouse/goods-receipts"))}
+
       {:error, :not_draft} ->
         {:noreply, put_flash(socket, :error, dgettext("default", "Document is already posted"))}
 
@@ -1228,7 +1244,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
             <.goods_receipt_lines_table
               lines={@lines}
               posted?={@read_only?}
-              saved={LineKeys.quantities(@receipt, "received_quantity")}
+              saved={@saved_qty}
               redraw={@qty_redraw}
             />
           </div>

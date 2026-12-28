@@ -11,7 +11,7 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
 
   use Gettext, backend: PhoenixKitWarehouse.Gettext
 
-  import Phoenix.Component, only: [update: 3]
+  import Phoenix.Component, only: [assign: 3, update: 3]
   import Phoenix.LiveView, only: [put_flash: 3]
 
   alias PhoenixKitWarehouse.LineOptions
@@ -61,6 +61,16 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
   def quantities(%{lines: lines}, field) do
     Map.new(keyed(lines), fn {line, key} -> {key, StockLedger.format_quantity(line[field])} end)
   end
+
+  @doc """
+  The quantities the edit buffer was read from, or has just written: what the
+  forms carry as "saved". Call it with that document every time the buffer is
+  taken from one or written to one, and at no other time: a document read again
+  without the buffer (a tab switch, a save of another field) holds numbers the
+  page does not show, and the next reconnect would take the shown ones for
+  typed.
+  """
+  def assign_saved(socket, doc, field), do: assign(socket, :saved_qty, quantities(doc, field))
 
   @doc "The DOM id of a line's quantity input; it changes when the input is to be drawn anew."
   @spec input_id(String.t(), String.t(), map()) :: String.t()

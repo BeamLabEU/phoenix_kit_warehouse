@@ -132,7 +132,8 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
       record: record,
       items: items,
       lines: lines,
-      path: Routes.path("/admin/warehouse/#{doc.segment}/#{record.uuid}/#{doc.tab}")
+      path: Routes.path("/admin/warehouse/#{doc.segment}/#{record.uuid}/#{doc.tab}"),
+      general: Routes.path("/admin/warehouse/#{doc.segment}/#{record.uuid}")
     })
   end
 
@@ -150,6 +151,27 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
     for line <- doc.get.(doc.record.uuid).lines do
       {line["item_uuid"], StockLedger.format_quantity(line[doc.field])}
     end
+  end
+
+  # Opens `doc`, lets `write` put something into it, and reconnects after
+  # somebody else has saved 10 to the first line: 10 must stay.
+  defp written_then_overtaken(conn, doc, write) do
+    [a | _] = doc.items
+    view = open(conn, doc)
+    write.(view)
+    old = render(view)
+    {:ok, _} = doc.save.(doc.record, [line(a, doc.field, "10")])
+
+    view = open(conn, doc)
+    reconnect(old, view)
+    save(view)
+
+    assert stored(doc) == [{a, "10"}]
+  end
+
+  defp save_other(doc, quantity) do
+    [a] = doc.items
+    {:ok, _} = doc.save.(doc.record, [line(a, doc.field, quantity)])
   end
 
   # A recovery event made up by hand, as a typed number would look.
@@ -312,6 +334,143 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
         assert stored(doc) == [{a, "1"}]
       end
     end
+  end
+
+  for kind <- ~w(internal_order transfer goods_issue goods_receipt supplier_order)a do
+    describe "#{kind}: the number a form was loaded with" do
+      @kind kind
+
+      test "is not taken for a typed one after a tab switch", %{conn: conn} do
+        doc = draft(@kind, ["3"])
+        [a] = doc.items
+        view = open(conn, doc)
+
+        save_other(doc, "10")
+        render_patch(view, doc.general)
+        render_patch(view, doc.path)
+        old = render(view)
+
+        view = open(conn, doc)
+        reconnect(old, view)
+        save(view)
+
+        assert stored(doc) == [{a, "10"}]
+      end
+
+      test "moves with what this page saves", %{conn: conn} do
+        doc = draft(@kind, ["3"])
+
+        written_then_overtaken(conn, doc, fn view ->
+          type(view, doc.event, 0, doc.field, "9")
+          save(view)
+        end)
+      end
+    end
+  end
+
+  for {kind, event, params} <- [
+        {:goods_issue, "set_location", %{"location_uuid" => @location}},
+        {:goods_issue, "set_reason", %{"reason" => "sale"}},
+        {:goods_receipt, "set_location", %{"location_uuid" => @location}},
+        {:transfer, "set_source_location", %{"location_uuid" => @location}}
+      ] do
+    @kind kind
+    @other_event event
+    @params params
+
+    test "#{kind}: #{event} does not make the old number a typed one", %{conn: conn} do
+      doc = draft(@kind, ["3"])
+      [a] = doc.items
+      view = open(conn, doc)
+
+      save_other(doc, "10")
+      render_hook(view, @other_event, @params)
+      old = render(view)
+
+      view = open(conn, doc)
+      reconnect(old, view)
+      save(view)
+
+      assert stored(doc) == [{a, "10"}]
+    end
+  end
+
+  test "goods_receipt: \"receive all\" moves the loaded numbers", %{conn: conn} do
+    doc = draft(:goods_receipt, ["1"])
+    [a] = doc.items
+
+    {:ok, _} =
+      doc.save.(doc.record, [Map.put(line(a, doc.field, "1"), "ordered_quantity", "7")])
+
+    written_then_overtaken(conn, doc, &render_click(&1, "receive_all"))
+  end
+
+  test "supplier_order: the 10% reserve moves the loaded numbers", %{conn: conn} do
+    doc = draft(:supplier_order, ["3"])
+    [a] = doc.items
+
+    {:ok, _} =
+      doc.save.(doc.record, [Map.put(line(a, doc.field, "3"), "shortfall_quantity", "10")])
+
+    written_then_overtaken(conn, doc, &render_click(&1, "add_reserve"))
+  end
+
+  test "supplier_order: a change of supplier writes the quantities", %{conn: conn} do
+    doc = draft(:supplier_order, ["3"])
+
+    {:ok, other} =
+      Catalogue.create_supplier(%{
+        name: "Other #{System.unique_integer([:positive])}",
+        status: "active"
+      })
+
+    written_then_overtaken(conn, doc, fn view ->
+      type(view, doc.event, 0, doc.field, "9")
+      render_hook(view, "set_supplier", %{"supplier_uuid" => other.uuid})
+    end)
+  end
+
+  test "goods_issue: a post refused for stock still wrote the quantities", %{conn: conn} do
+    doc = draft(:goods_issue, ["3"])
+
+    written_then_overtaken(conn, doc, fn view ->
+      type(view, doc.event, 0, doc.field, "9")
+      assert render_click(view, "post") =~ "Insufficient stock"
+    end)
+  end
+
+  test "transfer: a refused shipment still wrote the quantities", %{conn: conn} do
+    doc = draft(:transfer, ["3"])
+
+    written_then_overtaken(conn, doc, fn view ->
+      type(view, doc.event, 0, doc.field, "9")
+      assert render_click(view, "ship") =~ "two different warehouses"
+    end)
+  end
+
+  test "goods_issue: imported lines are loaded numbers too", %{conn: conn} do
+    doc = draft(:goods_issue, ["3"])
+    [a] = doc.items
+
+    {:ok, io} =
+      InternalOrders.create_internal_order(%{
+        location_uuid: @location,
+        lines: [line(Ecto.UUID.generate(), "required_quantity", "2")]
+      })
+
+    {:ok, io} = InternalOrders.post_internal_order(io, nil)
+
+    written_then_overtaken(conn, doc, fn view ->
+      # The tab switch reads the newer quantity into the document, which the
+      # import then writes and draws.
+      save_other(doc, "5")
+      render_patch(view, doc.general)
+      render_patch(view, doc.path)
+      render_click(view, "open_io_picker")
+      render_click(view, "source_picker_toggle", %{"uuid" => io.uuid})
+      render_click(view, "source_picker_confirm")
+      assert [{^a, "5"}, _imported] = stored(doc)
+    end)
   end
 
   for kind <- ~w(internal_order transfer)a do

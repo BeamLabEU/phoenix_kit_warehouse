@@ -88,6 +88,7 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
       |> assign(:order, nil)
       |> assign(:lines, [])
       |> assign(:qty_redraw, %{})
+      |> assign(:saved_qty, %{})
       |> assign(:note, "")
       |> assign(:names, %{})
       |> assign(:active_tab, :general)
@@ -234,6 +235,7 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
   defp assign_edit_buffer(socket, order, locale) do
     socket
     |> assign(:lines, order.lines)
+    |> LineKeys.assign_saved(order, "required_quantity")
     |> assign(:note, order.note || "")
     |> assign(:names, build_names_map(order.lines, locale))
   end
@@ -468,6 +470,7 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
           socket
           |> assign(:order, updated_order)
           |> assign(:lines, updated_order.lines)
+          |> LineKeys.assign_saved(updated_order, "required_quantity")
           |> assign(:names, build_names_map(updated_order.lines, locale))
           |> assign(:source_refs, source_refs)
           |> assign(:show_source_picker, false)
@@ -608,6 +611,7 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
             {:noreply,
              socket
              |> assign(:order, updated_order)
+             |> LineKeys.assign_saved(updated_order, "required_quantity")
              |> put_flash(:info, dgettext("default", "Draft saved"))}
 
           {:error, :deleted} ->
@@ -639,13 +643,24 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
 
     order = socket.assigns.order
 
-    with {:ok, saved_order} <- ensure_saved(order, save_attrs),
-         {:ok, _posted_order} <- InternalOrders.post_internal_order(saved_order, user_uuid) do
-      {:noreply,
-       socket
-       |> put_flash(:info, dgettext("default", "Internal order conducted"))
-       |> push_navigate(to: Routes.path("/admin/warehouse/internal-orders"))}
-    else
+    # What the save wrote stays written when the post is refused.
+    {socket, result} =
+      case ensure_saved(order, save_attrs) do
+        {:ok, saved_order} ->
+          {LineKeys.assign_saved(socket, saved_order, "required_quantity"),
+           InternalOrders.post_internal_order(saved_order, user_uuid)}
+
+        error ->
+          {socket, error}
+      end
+
+    case result do
+      {:ok, _posted_order} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, dgettext("default", "Internal order conducted"))
+         |> push_navigate(to: Routes.path("/admin/warehouse/internal-orders"))}
+
       {:error, :deleted} ->
         {:noreply, trashed_meanwhile(socket)}
 
@@ -1235,7 +1250,7 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
               names={@names}
               posted?={@read_only?}
               locale={@locale}
-              saved={LineKeys.quantities(@order, "required_quantity")}
+              saved={@saved_qty}
               redraw={@qty_redraw}
             />
             <LineExplanations.explanations
