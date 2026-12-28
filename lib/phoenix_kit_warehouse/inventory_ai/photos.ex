@@ -90,17 +90,27 @@ defmodule PhoenixKitWarehouse.InventoryAI.Photos do
 
   `upload`: `%{path, client_name, client_type}` - the temporary file of the
   upload and what the browser said of it. `{:ok, file}`, or
-  `{:error, reason}`.
+  `{:error, reason}`. The page words every reason the same way, so a refusal
+  is logged here, with the step that refused.
   """
   @spec store(InventoryDocument.t(), map(), String.t() | nil) ::
           {:ok, Storage.File.t()} | {:error, term()}
   def store(%InventoryDocument{} = doc, %{path: path, client_name: name} = upload, user_uuid) do
     mime_type = upload_mime(upload)
 
-    with {:ok, folder} <- StorageFolders.ensure_for_inventory(doc, user_uuid),
-         {:ok, file} <- store_file(path, name, mime_type, user_uuid),
-         {:ok, _file} <- Storage.attach_file_to_folder(file, folder.uuid) do
+    with {:folder, {:ok, folder}} <-
+           {:folder, StorageFolders.ensure_for_inventory(doc, user_uuid)},
+         {:file, {:ok, file}} <- {:file, store_file(path, name, mime_type, user_uuid)},
+         {:link, {:ok, _file}} <- {:link, Storage.attach_file_to_folder(file, folder.uuid)} do
       {:ok, Storage.get_file(file.uuid) || file}
+    else
+      {step, {:error, reason} = error} ->
+        Logger.warning(
+          "[inventory ai] a photo of stocktake #{doc.uuid} could not be stored " <>
+            "(#{step}): #{log_reason(reason)}"
+        )
+
+        error
     end
   rescue
     exception ->
@@ -114,6 +124,15 @@ defmodule PhoenixKitWarehouse.InventoryAI.Photos do
       Logger.warning("[inventory ai] a photo could not be stored: exit")
       {:error, :not_stored}
   end
+
+  @doc false
+  # What the log may say about a returned refusal, without the values of the
+  # upload or the document. A changeset gives its errors. A text of core's may
+  # end in an inspected exception, so it is cut at the first colon.
+  def log_reason(%Ecto.Changeset{errors: errors}), do: inspect(errors)
+  def log_reason(reason) when is_atom(reason), do: inspect(reason)
+  def log_reason(reason) when is_binary(reason), do: reason |> String.split(":") |> hd()
+  def log_reason(_reason), do: "a reason of another shape"
 
   defp upload_mime(%{client_type: type}) when is_binary(type) and type != "", do: type
   defp upload_mime(%{client_name: name}), do: MIME.from_path(name)
