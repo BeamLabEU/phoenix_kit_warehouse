@@ -494,7 +494,7 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
   @impl true
   def handle_event("remove_line", params, socket) do
     lines = LineKeys.delete_line(socket.assigns.lines, params["line"])
-    {:noreply, assign(socket, :lines, lines)}
+    {:noreply, socket |> assign(:lines, lines) |> LineKeys.clear_note(params["line"])}
   end
 
   @impl true
@@ -509,7 +509,7 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
         &Map.put(&1, "transfer_quantity", qty)
       )
 
-    {:noreply, socket |> assign(:lines, lines) |> LineKeys.clear_note(params["line"])}
+    {:noreply, LineKeys.put_quantity(socket, lines, params["line"], "transfer_quantity")}
   end
 
   def handle_event("recover_transfer_qty", params, socket) do
@@ -1312,6 +1312,7 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
                       wrapper_class="inline-block w-24"
                       phx-debounce="blur"
                       phx-hook="InvEnterBlur"
+                      aria-describedby={@notes[key] && "tr-qty-changed-#{key}"}
                     />
                     <LineKeys.line_note
                       id={"tr-qty-changed-#{key}"}

@@ -374,7 +374,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
         &Map.put(&1, "received_quantity", qty)
       )
 
-    {:noreply, socket |> assign(:lines, lines) |> LineKeys.clear_note(params["line"])}
+    {:noreply, LineKeys.put_quantity(socket, lines, params["line"], "received_quantity")}
   end
 
   def handle_event("recover_received_qty", params, socket) do
@@ -1448,6 +1448,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
                       wrapper_class="inline-block w-24"
                       phx-debounce="blur"
                       phx-hook="InvEnterBlur"
+                      aria-describedby={@notes[key] && "gr-rcv-changed-#{key}"}
                     />
                     <LineKeys.line_note
                       id={"gr-rcv-changed-#{key}"}

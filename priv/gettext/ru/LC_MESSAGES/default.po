@@ -3297,10 +3297,15 @@ msgstr "Количества в строках с одним и тем же то
 
 #: lib/phoenix_kit_warehouse/web/line_keys.ex
 #, elixir-autogen, elixir-format
-msgid "Changed while you were offline. Saved quantity: %{quantity}"
-msgstr "Изменено, пока не было связи. Сохранённое количество: %{quantity}"
+msgid "Changed elsewhere. Saved quantity: %{quantity}"
+msgstr "Изменено в другом месте. Сохранённое количество: %{quantity}"
 
 #: lib/phoenix_kit_warehouse/web/line_keys.ex
 #, elixir-autogen, elixir-format
-msgid "Not restored: the field held no number. Saved quantity: %{quantity}"
-msgstr "Не восстановлено: в поле не было числа. Сохранённое количество: %{quantity}"
+msgid "Your change was not restored. Saved quantity: %{quantity}"
+msgstr "Ваша правка не восстановлена. Сохранённое количество: %{quantity}"
+
+#: lib/phoenix_kit_warehouse/web/line_keys.ex
+#, elixir-autogen, elixir-format
+msgid "Some quantities were changed elsewhere or not restored. Check the marked lines."
+msgstr "Часть количеств изменена в другом месте или не восстановлена. Проверьте отмеченные строки."

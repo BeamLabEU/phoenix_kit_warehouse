@@ -345,7 +345,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
         &Map.put(&1, "issued_quantity", qty)
       )
 
-    {:noreply, socket |> assign(:lines, lines) |> LineKeys.clear_note(params["line"])}
+    {:noreply, LineKeys.put_quantity(socket, lines, params["line"], "issued_quantity")}
   end
 
   def handle_event("recover_issued_qty", params, socket) do
@@ -1361,6 +1361,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
                       wrapper_class="inline-block w-24"
                       phx-debounce="blur"
                       phx-hook="InvEnterBlur"
+                      aria-describedby={@notes[key] && "gi-iss-changed-#{key}"}
                     />
                     <LineKeys.line_note
                       id={"gi-iss-changed-#{key}"}

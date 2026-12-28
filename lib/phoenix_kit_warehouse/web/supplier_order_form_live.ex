@@ -482,7 +482,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
         &Map.put(&1, "ordered_quantity", qty)
       )
 
-    {:noreply, socket |> assign(:lines, lines) |> LineKeys.clear_note(params["line"])}
+    {:noreply, LineKeys.put_quantity(socket, lines, params["line"], "ordered_quantity")}
   end
 
   def handle_event("recover_ordered_qty", params, socket) do
@@ -1451,6 +1451,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
                       wrapper_class="inline-block w-24"
                       phx-debounce="blur"
                       phx-hook="InvEnterBlur"
+                      aria-describedby={@notes[key] && "so-qty-changed-#{key}"}
                     />
                     <LineKeys.line_note
                       id={"so-qty-changed-#{key}"}

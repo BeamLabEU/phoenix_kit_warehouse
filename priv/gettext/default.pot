@@ -3290,10 +3290,15 @@ msgstr ""
 
 #: lib/phoenix_kit_warehouse/web/line_keys.ex
 #, elixir-autogen, elixir-format
-msgid "Changed while you were offline. Saved quantity: %{quantity}"
+msgid "Changed elsewhere. Saved quantity: %{quantity}"
 msgstr ""
 
 #: lib/phoenix_kit_warehouse/web/line_keys.ex
 #, elixir-autogen, elixir-format
-msgid "Not restored: the field held no number. Saved quantity: %{quantity}"
+msgid "Your change was not restored. Saved quantity: %{quantity}"
+msgstr ""
+
+#: lib/phoenix_kit_warehouse/web/line_keys.ex
+#, elixir-autogen, elixir-format
+msgid "Some quantities were changed elsewhere or not restored. Check the marked lines."
 msgstr ""

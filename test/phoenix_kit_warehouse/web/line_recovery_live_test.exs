@@ -692,10 +692,10 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
         # A field showing zero is cleared when it gets focus.
         reconnect(old, view, &%{&1 | doc.field => ""})
 
-        assert has_element?(view, changed(doc, a), "no number")
+        assert has_element?(view, changed(doc, a), "not restored")
         assert has_element?(view, changed(doc, a), "3")
         view = away_again(view, conn, doc)
-        assert has_element?(view, changed(doc, a), "no number")
+        assert has_element?(view, changed(doc, a), "not restored")
         save(view)
         refute has_element?(view, changed(doc, a))
         assert stored(doc) == [{a, "3"}]
@@ -710,6 +710,40 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
         reconnect(old, view, &%{&1 | doc.field => ""})
 
         refute has_element?(view, changed(doc, a))
+      end
+
+      test "keeps the warning when the field sends the same number again", %{conn: conn} do
+        {view, doc} = typed_and_away(conn, @kind, ["10", "4"])
+        [a, _b] = doc.items
+
+        # Leaving a field sends what it holds once more.
+        type(view, doc.event, 0, doc.field, "9")
+        type(view, doc.event, 0, doc.field, "9.0")
+
+        assert has_element?(view, changed(doc, a), "10")
+      end
+
+      test "keeps the emptied warning when the stored number is sent", %{conn: conn} do
+        doc = draft(@kind, ["3"])
+        [a] = doc.items
+        view = open(conn, doc)
+        type(view, doc.event, 0, doc.field, "0")
+        old = render(view)
+
+        view = open(conn, doc)
+        reconnect(old, view, &%{&1 | doc.field => ""})
+        # Drawing the focused field anew makes the browser send the new one.
+        type(view, doc.event, 0, doc.field, "3")
+
+        assert has_element?(view, changed(doc, a), "not restored")
+      end
+
+      test "says it at the top as well, and ties the warning to its field", %{conn: conn} do
+        {view, doc} = typed_and_away(conn, @kind, ["10", "4"])
+        [a, _b] = doc.items
+
+        assert render(view) =~ "Check the marked lines"
+        assert has_element?(view, ~s(input[aria-describedby="#{doc.prefix}-changed-#{a}"]))
       end
 
       test "drops the warning once the person changes the quantity", %{conn: conn} do
@@ -727,6 +761,33 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
   for kind <- ~w(internal_order transfer)a do
     describe "#{kind}: a line removed or added and not saved" do
       @kind kind
+
+      test "a removed line takes its warning with it", %{conn: conn} do
+        {:ok, catalogue} =
+          Catalogue.create_catalogue(%{name: "Cat #{System.unique_integer([:positive])}"})
+
+        {:ok, item} =
+          Catalogue.create_item(%{
+            name: "Readded",
+            catalogue_uuid: catalogue.uuid,
+            status: "active"
+          })
+
+        doc = draft(@kind, ["3"], [item.uuid])
+        view = open(conn, doc)
+        type(view, doc.event, 0, doc.field, "9")
+        old = render(view)
+        {:ok, _} = doc.save.(doc.record, [line(item.uuid, doc.field, "10")])
+        view = open(conn, doc)
+        reconnect(old, view)
+        assert has_element?(view, changed(doc, item.uuid))
+
+        render_click(view, "remove_line", %{"line" => item.uuid})
+        send(view.pid, {:items_selected, %{picks: [%{uuid: item.uuid, qty: Decimal.new("1")}]}})
+
+        assert has_element?(view, ~s(input[name="#{doc.field}"]))
+        refute has_element?(view, changed(doc, item.uuid))
+      end
 
       test "a removed line comes back and the others keep their quantities", %{conn: conn} do
         doc = draft(@kind, ["1", "2", "3"])

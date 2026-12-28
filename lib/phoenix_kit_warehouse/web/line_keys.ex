@@ -77,14 +77,38 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
     assign(socket, saved_qty: quantities(doc, field), qty_notes: %{})
   end
 
-  @doc "Ends the warning at a line: its quantity is the person's doing from now on."
+  @doc """
+  Puts `lines` into the edit buffer after a quantity event for the line `key`.
+  The warning at that line ends only when its quantity is another number now:
+  leaving a field sends what was held once more, and so does drawing a focused
+  field anew.
+  """
+  def put_quantity(socket, lines, key, field) do
+    before = number_at(socket.assigns.lines, key, field)
+    socket = assign(socket, :lines, lines)
+
+    if same_number?(before, number_at(lines, key, field)),
+      do: socket,
+      else: clear_note(socket, key)
+  end
+
+  @doc "Ends the warning at a line."
   def clear_note(socket, key), do: update(socket, :qty_notes, &Map.delete(&1, key))
 
+  defp number_at(lines, key, field) do
+    case Enum.find(keyed(lines), fn {_line, k} -> k == key end) do
+      {line, _key} -> StockLedger.to_decimal(line[field])
+      nil -> nil
+    end
+  end
+
+  defp same_number?(%Decimal{} = a, %Decimal{} = b), do: Decimal.equal?(a, b)
+  defp same_number?(a, b), do: a == b
+
   @doc """
-  The warning at a line, inside its quantity form. `note` is `:changed` (somebody
-  else saved another quantity while the page was away, over which the person's
-  number now stands), `:emptied` (the field held no number, so nothing was
-  restored) or `nil`. The hidden field carries it over the next reconnect.
+  The warning at a line, inside its quantity form. `note` is `:changed` (another
+  quantity was saved elsewhere, over which the person's number now stands),
+  `:emptied` (the field held no number, so nothing was restored) or `nil`. The hidden field carries it over the next reconnect.
   """
   attr(:id, :string, required: true)
   attr(:note, :atom, default: nil)
@@ -92,7 +116,7 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
 
   def line_note(assigns) do
     ~H"""
-    <div :if={@note} id={@id} class="max-w-48 mx-auto text-left">
+    <div :if={@note} id={@id} class="text-left">
       <input type="hidden" name="warned" value={@note} />
       <.error>{note_text(@note, @stored)}</.error>
     </div>
@@ -100,13 +124,11 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
   end
 
   defp note_text(:changed, quantity) do
-    dgettext("default", "Changed while you were offline. Saved quantity: %{quantity}",
-      quantity: quantity
-    )
+    dgettext("default", "Changed elsewhere. Saved quantity: %{quantity}", quantity: quantity)
   end
 
   defp note_text(:emptied, quantity) do
-    dgettext("default", "Not restored: the field held no number. Saved quantity: %{quantity}",
+    dgettext("default", "Your change was not restored. Saved quantity: %{quantity}",
       quantity: quantity
     )
   end
@@ -194,7 +216,18 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
     !Decimal.equal?(current, 0) && (lost_now? || params["warned"] == "emptied")
   end
 
-  defp note(socket, key, note), do: update(socket, :qty_notes, &Map.put(&1, key, note))
+  # Said at the top too: on a narrow screen the quantity column is out of sight.
+  defp note(socket, key, note) do
+    message =
+      dgettext(
+        "default",
+        "Some quantities were changed elsewhere or not restored. Check the marked lines."
+      )
+
+    socket
+    |> update(:qty_notes, &Map.put(&1, key, note))
+    |> put_flash(:warning, message)
+  end
 
   defp redraw_if_changed(socket, doc, key, field, shown) do
     current = stored_quantity(doc, field, key)

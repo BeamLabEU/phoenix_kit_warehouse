@@ -3290,10 +3290,15 @@ msgstr "Sama kaubaga ridade koguseid ei taastatud pärast ühenduse taastumist. 
 
 #: lib/phoenix_kit_warehouse/web/line_keys.ex
 #, elixir-autogen, elixir-format
-msgid "Changed while you were offline. Saved quantity: %{quantity}"
-msgstr "Muudeti ühenduseta olemise ajal. Salvestatud kogus: %{quantity}"
+msgid "Changed elsewhere. Saved quantity: %{quantity}"
+msgstr "Muudetud mujal. Salvestatud kogus: %{quantity}"
 
 #: lib/phoenix_kit_warehouse/web/line_keys.ex
 #, elixir-autogen, elixir-format
-msgid "Not restored: the field held no number. Saved quantity: %{quantity}"
-msgstr "Ei taastatud: väljal polnud arvu. Salvestatud kogus: %{quantity}"
+msgid "Your change was not restored. Saved quantity: %{quantity}"
+msgstr "Teie muudatust ei taastatud. Salvestatud kogus: %{quantity}"
+
+#: lib/phoenix_kit_warehouse/web/line_keys.ex
+#, elixir-autogen, elixir-format
+msgid "Some quantities were changed elsewhere or not restored. Check the marked lines."
+msgstr "Osa koguseid on mujal muudetud või jäi taastamata. Kontrollige märgitud ridu."
