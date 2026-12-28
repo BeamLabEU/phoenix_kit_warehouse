@@ -7,9 +7,11 @@ defmodule PhoenixKitWarehouse.StorageFoldersTest do
 
   alias PhoenixKit.Modules.Storage
   alias PhoenixKit.Modules.Storage.Folder
+  alias PhoenixKit.Modules.Storage.Library
   alias PhoenixKitCatalogue.Catalogue
   alias PhoenixKitWarehouse.StorageFolders
   alias PhoenixKitWarehouse.SupplierOrders
+  alias PhoenixKitWarehouse.Test.Repo
 
   defmodule Hook do
     @moduledoc false
@@ -160,14 +162,14 @@ defmodule PhoenixKitWarehouse.StorageFoldersTest do
 
   test "a parent in a managed library is an error, not a crash" do
     library =
-      PhoenixKitWarehouse.Test.Repo.insert!(%PhoenixKit.Modules.Storage.Library{
+      Repo.insert!(%Library{
         name: "Managed #{System.unique_integer([:positive])}",
         key_prefix: "managed-#{System.unique_integer([:positive])}",
         settings: %{"managed" => true}
       })
 
     parent =
-      PhoenixKitWarehouse.Test.Repo.insert!(%Folder{
+      Repo.insert!(%Folder{
         name: "Managed root",
         library_uuid: library.uuid
       })

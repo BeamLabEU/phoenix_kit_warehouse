@@ -586,7 +586,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLiveTest do
     # Runs inside the folder task: the issue is gone by the time its folder is
     # saved on it, so the write raises `Ecto.StaleEntryError`.
     def parent(:goods_issue, _actor) do
-      PhoenixKitWarehouse.Test.Repo.delete_all(PhoenixKitWarehouse.GoodsIssue)
+      Repo.delete_all(GoodsIssue)
       nil
     end
   end
