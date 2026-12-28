@@ -112,11 +112,40 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
   end
 
   describe "a reconnect" do
-    test "does not send the warehouse back", %{conn: conn} do
-      setup_warehouses!(["Stock Scope A", "Stock Scope B"])
-      {:ok, lv, _html} = live(login(conn, admin()), path())
+    test "saves a warehouse picked meanwhile, not the one the page only showed", %{conn: conn} do
+      a = admin()
+      [loc_a, loc_b] = setup_warehouses!(["Stock Scope A", "Stock Scope B"])
+      {:ok, lv, _html} = live(login(conn, a), path())
 
-      assert has_element?(lv, ~s(#stock-warehouse-scope[phx-auto-recover="ignore"]))
+      form = "#stock-warehouse-scope"
+      assert has_element?(lv, ~s(#{form}[phx-auto-recover="recover_warehouse_scope"]))
+      assert has_element?(lv, ~s(#{form} input[type="hidden"][name="shown"][value=""]))
+
+      saved = fn ->
+        PhoenixKitWarehouse.ViewConfigs.get_view_config(a.uuid, "warehouse_stock")
+        |> Map.get("warehouse_scope")
+      end
+
+      # Chosen in another tab while this page was disconnected.
+      {:ok, _} =
+        PhoenixKitWarehouse.ViewConfigs.merge_view_config(a.uuid, "warehouse_stock", %{
+          "warehouse_scope" => loc_b.uuid
+        })
+
+      refute render(lv) =~ ~r/id="stock-warehouse-scope-select\d/
+
+      render_hook(lv, "recover_warehouse_scope", %{"location_uuid" => "", "shown" => ""})
+      assert saved.() == loc_b.uuid
+
+      # Drawn anew: a focused select would keep the old page's choice otherwise.
+      assert render(lv) =~ ~r/id="stock-warehouse-scope-select\d/
+
+      # A page opened before the form carried "shown".
+      render_hook(lv, "recover_warehouse_scope", %{"location_uuid" => loc_a.uuid})
+      assert saved.() == loc_b.uuid
+
+      render_hook(lv, "recover_warehouse_scope", %{"location_uuid" => loc_a.uuid, "shown" => ""})
+      assert saved.() == loc_a.uuid
     end
 
     test "writes a minimum the person changed, not one the page only showed", %{conn: conn} do
@@ -143,6 +172,104 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
       render_hook(lv, "recover_min_quantity", typed)
       assert Decimal.equal?(MinStockSettings.get_min_quantity(item.uuid), Decimal.new("3"))
     end
+
+    test "writes nothing for a field nobody typed a new number into", %{conn: conn} do
+      cat = create_catalogue!()
+      item = create_item!(cat, "Alpha Widget")
+      {:ok, _} = StockLedger.upsert_quantity(item.uuid, "4")
+      {:ok, _} = MinStockSettings.set_min_quantity(item.uuid, "7")
+
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+
+      for {field, shown} <- [
+            # focusing a zero clears it, with nothing typed
+            {"", "0"},
+            {"", "5"},
+            {"5,0", "5"},
+            {"abc", "5"}
+          ] do
+        render_hook(lv, "recover_min_quantity", %{
+          "item_uuid" => item.uuid,
+          "min_quantity" => field,
+          "shown" => shown
+        })
+
+        assert Decimal.equal?(MinStockSettings.get_min_quantity(item.uuid), Decimal.new("7")),
+               "#{inspect(field)} over shown #{inspect(shown)} was written"
+      end
+
+      # A page opened before the form carried "shown".
+      render_hook(lv, "recover_min_quantity", %{"item_uuid" => item.uuid, "min_quantity" => "5"})
+      assert Decimal.equal?(MinStockSettings.get_min_quantity(item.uuid), Decimal.new("7"))
+    end
+
+    test "draws a field anew when the stored minimum is not what the old page had", %{conn: conn} do
+      cat = create_catalogue!()
+      item = create_item!(cat, "Alpha Widget")
+      {:ok, _} = StockLedger.upsert_quantity(item.uuid, "4")
+      {:ok, _} = MinStockSettings.set_min_quantity(item.uuid, "10")
+
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+      render_click(element(lv, ~s([phx-click="set_stock_view"][phx-value-view="flat"])))
+      add_flat_column(lv, "min_quantity", "item,catalogue,quantity,total_value,min_quantity")
+
+      input_id = fn ->
+        [[_, id]] = Regex.scan(~r/id="(stock-min-#{item.uuid}\d*)"/, render(lv))
+        id
+      end
+
+      recover = fn fields ->
+        render_hook(lv, "recover_min_quantity", Map.put(fields, "item_uuid", item.uuid))
+      end
+
+      first = input_id.()
+      recover.(%{"min_quantity" => "10", "shown" => "10"})
+      assert input_id.() == first
+
+      # Set elsewhere, then the connection drops twice: a focused field keeps the
+      # old number while "shown" follows the stored one, unless it is redrawn.
+      {:ok, _} = MinStockSettings.set_min_quantity(item.uuid, "55")
+      recover.(%{"min_quantity" => "10", "shown" => "10"})
+      second = input_id.()
+      refute second == first
+      assert Decimal.equal?(MinStockSettings.get_min_quantity(item.uuid), Decimal.new("55"))
+
+      # The same for a zero cleared by focus.
+      recover.(%{"min_quantity" => "", "shown" => "0"})
+      third = input_id.()
+      refute third in [first, second]
+      assert Decimal.equal?(MinStockSettings.get_min_quantity(item.uuid), Decimal.new("55"))
+
+      # A typed number is written and the field is left alone, also over a rebuild
+      # of the rows.
+      recover.(%{"min_quantity" => "12", "shown" => "55"})
+      assert input_id.() == third
+      assert Decimal.equal?(MinStockSettings.get_min_quantity(item.uuid), Decimal.new("12"))
+
+      recover.(%{"min_quantity" => "12"})
+      assert input_id.() == third
+      recover.(%{"min_quantity" => "13"})
+      refute input_id.() == third
+      assert Decimal.equal?(MinStockSettings.get_min_quantity(item.uuid), Decimal.new("12"))
+    end
+
+    test "does not let a person without the right write a minimum" do
+      item = Ecto.UUID.generate()
+
+      socket = %Phoenix.LiveView.Socket{
+        assigns: %{__changed__: %{}, flash: %{}, admin?: false}
+      }
+
+      {:noreply, socket} =
+        PhoenixKitWarehouse.Web.StockLive.handle_event(
+          "recover_min_quantity",
+          %{"item_uuid" => item, "min_quantity" => "3", "shown" => "0"},
+          socket
+        )
+
+      assert socket.assigns.flash["error"] == "Not authorized"
+      assert Decimal.equal?(MinStockSettings.get_min_quantity(item), Decimal.new("0"))
+    end
   end
 
   describe "warehouse scope selector" do
@@ -160,7 +287,30 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
 
       {:ok, lv, _html} = live(login(conn, a), path())
 
-      assert has_element?(lv, ~s(#stock-warehouse-scope option[value="#{gone}"][selected]))
+      assert has_element?(
+               lv,
+               ~s(#stock-warehouse-scope option[value="#{gone}"][selected]),
+               "Deleted warehouse"
+             )
+    end
+
+    test "a saved location that lost the warehouse type is listed by its name", %{conn: conn} do
+      a = admin()
+      setup_warehouses!(["Stock Scope A"])
+      {:ok, former} = Locations.create_location(%{name: "Former Depot", status: "active"})
+
+      {:ok, _} =
+        PhoenixKitWarehouse.ViewConfigs.merge_view_config(a.uuid, "warehouse_stock", %{
+          "warehouse_scope" => former.uuid
+        })
+
+      {:ok, lv, _html} = live(login(conn, a), path())
+
+      assert has_element?(
+               lv,
+               ~s(#stock-warehouse-scope option[value="#{former.uuid}"][selected]),
+               "Former Depot"
+             )
     end
 
     test "no warehouse select when no warehouse location type is configured", %{conn: conn} do

@@ -135,12 +135,57 @@ defmodule PhoenixKitWarehouse.Web.ReasonExternalRefLiveTest do
           do: assert(has_element?(lv, "#gi-reason-select option[value=#{reason}]"))
     end
 
-    test "a reconnect does not send the reason back", %{conn: conn} do
+    test "a reconnect saves a reason picked meanwhile, not the one the page only showed", %{
+      conn: conn
+    } do
       {:ok, issue} = GoodsIssues.create_goods_issue(%{location_uuid: @location})
 
       {:ok, lv, _html} = live(conn, Routes.path("/admin/warehouse/goods-issues/#{issue.uuid}"))
 
-      assert has_element?(lv, ~s(#gi-reason-form[phx-auto-recover="ignore"]))
+      assert has_element?(lv, ~s(#gi-reason-form[phx-auto-recover="recover_reason"]))
+      assert has_element?(lv, ~s(#gi-reason-form input[name="shown"][value="production"]))
+
+      saved = fn -> GoodsIssues.get_goods_issue!(issue.uuid).reason end
+
+      # Set elsewhere while this page was disconnected.
+      {:ok, _} = GoodsIssues.update_draft(issue, %{reason: "damage"})
+
+      assert has_element?(lv, "#gi-reason-select")
+
+      render_hook(lv, "recover_reason", %{"reason" => "production", "shown" => "production"})
+      assert saved.() == "damage"
+
+      # Drawn anew: a focused select would keep the old page's choice otherwise.
+      assert render(lv) =~ ~r/id="gi-reason-select\d/
+
+      # A page opened before the form carried "shown".
+      render_hook(lv, "recover_reason", %{"reason" => "sale"})
+      assert saved.() == "damage"
+
+      render_hook(lv, "recover_reason", %{"reason" => "sale", "shown" => "production"})
+      assert saved.() == "sale"
+    end
+
+    test "a reconnect does not change the reason of a posted document", %{
+      conn: conn,
+      admin: admin
+    } do
+      item = Ecto.UUID.generate()
+      seed!(item, "5")
+
+      {:ok, issue} =
+        GoodsIssues.create_goods_issue(%{
+          location_uuid: @location,
+          lines: [%{"item_uuid" => item, "name" => "Bolt", "issued_quantity" => "1"}]
+        })
+
+      {:ok, _} = GoodsIssues.post_goods_issue(issue, admin.uuid)
+
+      {:ok, lv, _html} = live(conn, Routes.path("/admin/warehouse/goods-issues/#{issue.uuid}"))
+
+      render_hook(lv, "recover_reason", %{"reason" => "sale", "shown" => "production"})
+
+      assert GoodsIssues.get_goods_issue!(issue.uuid).reason == "production"
     end
 
     test "a stored reason outside the list stays selected, not the first one", %{conn: conn} do
