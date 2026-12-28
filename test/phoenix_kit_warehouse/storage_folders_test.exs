@@ -142,4 +142,44 @@ defmodule PhoenixKitWarehouse.StorageFoldersTest do
     assert log =~ "raised hook bug"
     assert log =~ ~s(returned {:ok, "not-a-uuid"})
   end
+
+  test "a refused folder is logged with the changeset errors" do
+    order = create_supplier_order!()
+
+    {result, log} =
+      with_log(fn ->
+        # No such user: the folder's foreign key refuses the insert.
+        StorageFolders.ensure_for_supplier_order(order, Ecto.UUID.generate())
+      end)
+
+    assert result == {:error, :create_folder_failed}
+    assert log =~ "user_uuid"
+    assert log =~ "does not exist"
+    refute log =~ "supplier-order-#{order.number}"
+  end
+
+  test "a parent in a managed library is an error, not a crash" do
+    library =
+      PhoenixKitWarehouse.Test.Repo.insert!(%PhoenixKit.Modules.Storage.Library{
+        name: "Managed #{System.unique_integer([:positive])}",
+        key_prefix: "managed-#{System.unique_integer([:positive])}",
+        settings: %{"managed" => true}
+      })
+
+    parent =
+      PhoenixKitWarehouse.Test.Repo.insert!(%Folder{
+        name: "Managed root",
+        library_uuid: library.uuid
+      })
+
+    Process.put(:supplier_orders_container, parent.uuid)
+    Application.put_env(:phoenix_kit_warehouse, :storage_parent_folder, {Hook, :parent})
+    order = create_supplier_order!()
+
+    {result, log} =
+      with_log(fn -> StorageFolders.ensure_for_supplier_order(order, nil) end)
+
+    assert result == {:error, :create_folder_failed}
+    assert log =~ ":managed"
+  end
 end

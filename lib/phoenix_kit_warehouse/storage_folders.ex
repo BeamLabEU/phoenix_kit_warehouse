@@ -316,9 +316,20 @@ defmodule PhoenixKitWarehouse.StorageFolders do
              %StorageFolder{} = folder <- find_by_name(name, parent_uuid) do
           {:ok, folder}
         else
-          _ -> {:error, :create_folder_failed}
+          _ -> create_failed(errors)
         end
+
+      # `:managed`: the parent is in a library only its owner module writes to.
+      {:error, reason} ->
+        create_failed(reason)
     end
+  end
+
+  # The forms only learn that the folder was not created; why is for the log.
+  # Changeset errors, never the changeset: they carry no field values.
+  defp create_failed(why) do
+    Logger.warning("[PhoenixKitWarehouse] could not create a files folder: #{inspect(why)}")
+    {:error, :create_folder_failed}
   end
 
   defp adopt_from_root(_name, nil), do: nil
