@@ -46,7 +46,7 @@ defmodule PhoenixKitWarehouse.Web.FilesFolderError do
   end
 
   defp crashed(%schema{uuid: uuid}, what, stacktrace) do
-    Logger.warning(
+    Logger.error(
       "[PhoenixKitWarehouse] the files folder task of #{inspect(schema)} #{uuid} " <>
         "#{what} at #{FailureLog.where(stacktrace, @frames)}"
     )

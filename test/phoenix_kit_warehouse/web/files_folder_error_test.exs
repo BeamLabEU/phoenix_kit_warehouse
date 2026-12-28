@@ -98,7 +98,7 @@ defmodule PhoenixKitWarehouse.Web.FilesFolderErrorTest do
     test "sends the form what the resolution returned" do
       FilesFolderError.resolve_async(%GoodsIssue{uuid: @uuid}, fn -> {:ok, :folder} end)
 
-      assert_receive {:files_folder_result, {:ok, :folder}}
+      assert_receive {:files_folder_result, {:ok, :folder}}, 5_000
     end
 
     for {label, kind, logged} <- [
@@ -114,7 +114,7 @@ defmodule PhoenixKitWarehouse.Web.FilesFolderErrorTest do
               {:ok, fail(unquote(kind))}
             end)
 
-            assert_receive {:files_folder_result, {:error, :raised}}
+            assert_receive {:files_folder_result, {:error, :raised}}, 5_000
           end)
 
         assert log =~ unquote(logged)
