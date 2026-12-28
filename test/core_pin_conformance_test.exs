@@ -5,19 +5,19 @@ defmodule PhoenixKitWarehouse.CorePinConformanceTest do
   Guards the `:phoenix_kit` requirement against being re-narrowed to a single
   core MINOR, and against a local path override reaching a commit.
 
-  The trap is the three-segment form: `~> 3.13.x` expands to
-  `>= 3.13.x and < 3.14.0`, so no 3.14 or later core satisfies it. The breakage
+  The trap is the three-segment form: `~> 3.14.x` expands to
+  `>= 3.14.x and < 3.15.0`, so no 3.15 or later core satisfies it. The breakage
   lands on CONSUMERS, never here — a host depending on both this module and a
   newer core minor gets an unsolvable dependency set and `mix deps.get` fails
   outright, with no degraded mode. Nothing else in this repo's own test run
   would notice, which is why the check is a test rather than a convention.
 
-  The requirement is `>= 3.13.0 and < 4.0.0`. The floor is core 3.13.0, the
+  The requirement is `>= 3.14.1 and < 4.0.0`. The floor is core 3.14.1, the
   core this module is built and tested against (its admin JavaScript bundle,
   `PhoenixKitWeb.CSP`). The ceiling is open through every core 3.x.
   """
 
-  @must_admit ["3.13.0", "3.13.1", "3.14.0", "3.99.9"]
+  @must_admit ["3.14.1", "3.14.2", "3.15.0", "3.99.9"]
   @must_reject [
     "1.7.236",
     "2.0.0",
@@ -28,10 +28,13 @@ defmodule PhoenixKitWarehouse.CorePinConformanceTest do
     "3.9.9",
     "3.10.0",
     "3.12.9",
+    "3.13.0",
+    "3.13.9",
+    "3.14.0",
     "4.0.0"
   ]
 
-  test "the :phoenix_kit requirement admits every core >= 3.13.0 minor and nothing else" do
+  test "the :phoenix_kit requirement admits every core >= 3.14.1 minor and nothing else" do
     requirement = core_requirement()
 
     assert match?({:ok, _parsed}, Version.parse_requirement(requirement)),
@@ -42,7 +45,7 @@ defmodule PhoenixKitWarehouse.CorePinConformanceTest do
              "`:phoenix_kit` requirement #{inspect(requirement)} rejects core #{version}. " <>
                "A pin that excludes a core minor breaks `mix deps.get` for every host " <>
                "running this module alongside that core. Keep the floor patch-precise " <>
-               "and the ceiling open (`>= 3.13.0 and < 4.0.0`), never a three-segment `~>`."
+               "and the ceiling open (`>= 3.14.1 and < 4.0.0`), never a three-segment `~>`."
     end
 
     for version <- @must_reject do
