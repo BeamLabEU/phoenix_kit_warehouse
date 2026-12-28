@@ -608,26 +608,23 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLiveTest do
         {:ok, view, _html} =
           live(conn, Routes.path("/admin/warehouse/goods-issues/#{issue.uuid}/files"))
 
-        render_until(view, "Could not open the files folder.")
+        await_folder_task()
+        render(view)
       end)
+
+    assert html =~ "Could not open the files folder."
 
     refute html =~ "Loading files..."
     assert log =~ "raised Ecto.StaleEntryError"
+    assert log =~ ~r/storage_folders\.ex:\d+/
   end
 
-  defp render_until(view, text, tries \\ 100) do
-    html = render(view)
-
-    cond do
-      html =~ text ->
-        html
-
-      tries == 0 ->
-        flunk("never rendered #{inspect(text)}")
-
-      true ->
-        Process.sleep(50)
-        render_until(view, text, tries - 1)
+  # The task sends the form its answer before it exits, so once it is gone the
+  # next render includes that answer.
+  defp await_folder_task do
+    for pid <- Task.Supervisor.children(PhoenixKitWarehouse.TaskSupervisor) do
+      ref = Process.monitor(pid)
+      assert_receive {:DOWN, ^ref, :process, ^pid, _reason}, 5_000
     end
   end
 end
