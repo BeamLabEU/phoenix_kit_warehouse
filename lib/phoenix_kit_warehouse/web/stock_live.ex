@@ -283,6 +283,19 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
     end
   end
 
+  # Form recovery after a reconnect: the browser sends each row's field again,
+  # with the value the old page had rendered in "shown". Equal means nobody
+  # typed here, so writing it would put an old minimum over the stored one.
+  def handle_event(
+        "recover_min_quantity",
+        %{"min_quantity" => shown, "shown" => shown},
+        socket
+      ),
+      do: {:noreply, socket}
+
+  def handle_event("recover_min_quantity", params, socket),
+    do: handle_event("set_min_quantity", params, socket)
+
   # Creates a single-line draft supplier order from a deficit row and
   # navigates straight to its edit page — same "create then push_navigate to
   # :edit" pattern as InternalOrderFormLive's issue_to_production and
@@ -690,7 +703,14 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
           </div>
 
           <%= if warehouse_options?(@warehouses) do %>
-            <form id="stock-warehouse-scope" phx-change="set_warehouse_scope" class="contents">
+            <%!-- Saves the person's preference at once: not recovered after a
+                 reconnect, which would save what an old page still shows. --%>
+            <form
+              id="stock-warehouse-scope"
+              phx-change="set_warehouse_scope"
+              phx-auto-recover="ignore"
+              class="contents"
+            >
               <select name="location_uuid" class="select select-sm">
                 <option value="" selected={@warehouse_scope == nil}>
                   {dgettext("default", "All warehouses")}
@@ -700,6 +720,16 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
                     {warehouse.name}
                   </option>
                 <% end %>
+                <%!-- A saved warehouse that is no longer one stays listed by its
+                     uuid: the select would read "All warehouses" over a list
+                     still filtered by it, and "All" could not be chosen. --%>
+                <option
+                  :if={@warehouse_scope && !Enum.any?(@warehouses, &(&1.uuid == @warehouse_scope))}
+                  value={@warehouse_scope}
+                  selected
+                >
+                  {@warehouse_scope}
+                </option>
               </select>
             </form>
           <% end %>
@@ -956,12 +986,16 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
     assigns = %{entry: entry}
 
     ~H"""
+    <%!-- Saves at once, so recovery after a reconnect goes to its own event,
+         which writes only a value that differs from the "shown" one. --%>
     <form
       id={"stock-min-form-#{@entry.item.uuid}"}
       phx-change="set_min_quantity"
       phx-submit="set_min_quantity"
+      phx-auto-recover="recover_min_quantity"
     >
       <input type="hidden" name="item_uuid" value={@entry.item.uuid} />
+      <input type="hidden" name="shown" value={fmt_qty(@entry.min_quantity)} />
       <.decimal_input
         id={"stock-min-#{@entry.item.uuid}"}
         name="min_quantity"

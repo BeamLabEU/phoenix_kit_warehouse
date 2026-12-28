@@ -959,11 +959,26 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
                   <dt class="text-base-content/60 font-medium">{dgettext("default", "Reason")}</dt>
                   <dd class="mt-0.5">
                     <%= if !@read_only? do %>
-                      <form id="gi-reason-form" phx-change="set_reason" phx-submit="set_reason">
+                      <%!-- Saves at once: not recovered after a reconnect. --%>
+                      <form
+                        id="gi-reason-form"
+                        phx-change="set_reason"
+                        phx-submit="set_reason"
+                        phx-auto-recover="ignore"
+                      >
                         <select id="gi-reason-select" name="reason" class="select select-sm">
                           <%= for {value, label} <- GoodsIssues.reason_options() do %>
                             <option value={value} selected={@issue.reason == value}>{label}</option>
                           <% end %>
+                          <%!-- A stored reason outside the list is shown as it
+                               is, not as the first option. --%>
+                          <option
+                            :if={!List.keymember?(GoodsIssues.reason_options(), @issue.reason, 0)}
+                            value={@issue.reason}
+                            selected
+                          >
+                            {GoodsIssues.reason_label(@issue.reason)}
+                          </option>
                         </select>
                       </form>
                     <% else %>

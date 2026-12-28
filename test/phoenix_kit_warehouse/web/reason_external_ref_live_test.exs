@@ -6,6 +6,8 @@ defmodule PhoenixKitWarehouse.Web.ReasonExternalRefLiveTest do
 
   use PhoenixKitWarehouse.LiveCase, async: false
 
+  import Ecto.Query, only: [where: 3]
+
   alias PhoenixKit.Users.Auth
   alias PhoenixKit.Users.Roles
   alias PhoenixKit.Utils.Routes
@@ -131,6 +133,26 @@ defmodule PhoenixKitWarehouse.Web.ReasonExternalRefLiveTest do
 
       for reason <- ~w(production sale damage other),
           do: assert(has_element?(lv, "#gi-reason-select option[value=#{reason}]"))
+    end
+
+    test "a reconnect does not send the reason back", %{conn: conn} do
+      {:ok, issue} = GoodsIssues.create_goods_issue(%{location_uuid: @location})
+
+      {:ok, lv, _html} = live(conn, Routes.path("/admin/warehouse/goods-issues/#{issue.uuid}"))
+
+      assert has_element?(lv, ~s(#gi-reason-form[phx-auto-recover="ignore"]))
+    end
+
+    test "a stored reason outside the list stays selected, not the first one", %{conn: conn} do
+      {:ok, issue} = GoodsIssues.create_goods_issue(%{location_uuid: @location})
+
+      GoodsIssue
+      |> where([i], i.uuid == ^issue.uuid)
+      |> Repo.update_all(set: [reason: "gift"])
+
+      {:ok, lv, _html} = live(conn, Routes.path("/admin/warehouse/goods-issues/#{issue.uuid}"))
+
+      assert has_element?(lv, ~s(#gi-reason-select option[value="gift"][selected]))
     end
 
     test "changing the select saves the reason on the draft", %{conn: conn} do

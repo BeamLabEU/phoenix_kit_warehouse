@@ -111,7 +111,58 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
     assert "sku" in Map.get(cfg, "columns", [])
   end
 
+  describe "a reconnect" do
+    test "does not send the warehouse back", %{conn: conn} do
+      setup_warehouses!(["Stock Scope A", "Stock Scope B"])
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+
+      assert has_element?(lv, ~s(#stock-warehouse-scope[phx-auto-recover="ignore"]))
+    end
+
+    test "writes a minimum the person changed, not one the page only showed", %{conn: conn} do
+      cat = create_catalogue!()
+      item = create_item!(cat, "Alpha Widget")
+      {:ok, _} = StockLedger.upsert_quantity(item.uuid, "4")
+
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+      render_click(element(lv, ~s([phx-click="set_stock_view"][phx-value-view="flat"])))
+      add_flat_column(lv, "min_quantity", "item,catalogue,quantity,total_value,min_quantity")
+
+      form = "#stock-min-form-#{item.uuid}"
+      assert has_element?(lv, ~s(#{form}[phx-auto-recover="recover_min_quantity"]))
+      assert has_element?(lv, ~s(#{form} input[type="hidden"][name="shown"][value="0"]))
+
+      # Set elsewhere while this page was disconnected.
+      {:ok, _} = MinStockSettings.set_min_quantity(item.uuid, "7")
+
+      untouched = %{"item_uuid" => item.uuid, "min_quantity" => "0", "shown" => "0"}
+      render_hook(lv, "recover_min_quantity", untouched)
+      assert Decimal.equal?(MinStockSettings.get_min_quantity(item.uuid), Decimal.new("7"))
+
+      typed = %{untouched | "min_quantity" => "3"}
+      render_hook(lv, "recover_min_quantity", typed)
+      assert Decimal.equal?(MinStockSettings.get_min_quantity(item.uuid), Decimal.new("3"))
+    end
+  end
+
   describe "warehouse scope selector" do
+    test "a saved warehouse that is no longer one stays selected, not shown as All", %{
+      conn: conn
+    } do
+      a = admin()
+      setup_warehouses!(["Stock Scope A"])
+      gone = Ecto.UUID.generate()
+
+      {:ok, _} =
+        PhoenixKitWarehouse.ViewConfigs.merge_view_config(a.uuid, "warehouse_stock", %{
+          "warehouse_scope" => gone
+        })
+
+      {:ok, lv, _html} = live(login(conn, a), path())
+
+      assert has_element?(lv, ~s(#stock-warehouse-scope option[value="#{gone}"][selected]))
+    end
+
     test "no warehouse select when no warehouse location type is configured", %{conn: conn} do
       StockLedger.set_warehouse_location_type_uuid(nil)
       {:ok, _lv, html} = live(login(conn, admin()), path())
