@@ -345,47 +345,52 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
       {:ok, _} = StockLedger.upsert_quantity(item.uuid, "4")
       {:ok, _} = MinStockSettings.set_min_quantity(item.uuid, "10")
 
-      {:ok, lv, _html} = live(login(conn, admin()), path())
+      conn = login(conn, admin())
+      {:ok, lv, _html} = live(conn, path())
       render_click(element(lv, ~s([phx-click="set_stock_view"][phx-value-view="flat"])))
       add_flat_column(lv, "min_quantity", "item,catalogue,quantity,total_value,min_quantity")
 
-      input_id = fn ->
+      input_id = fn lv ->
         [[_, id]] = Regex.scan(~r/id="(stock-min-#{item.uuid}\d*)"/, render(lv))
         id
       end
 
-      recover = fn fields ->
+      recover = fn lv, fields ->
         render_hook(lv, "recover_min_quantity", Map.put(fields, "item_uuid", item.uuid))
       end
 
-      first = input_id.()
-      recover.(%{"min_quantity" => "10", "shown" => "10"})
-      assert input_id.() == first
+      first = input_id.(lv)
+      recover.(lv, %{"min_quantity" => "10", "shown" => "10"})
+      assert input_id.(lv) == first
 
-      # Set elsewhere, then the connection drops twice: a focused field keeps the
-      # old number while "shown" follows the stored one, unless it is redrawn.
+      # Set elsewhere while the connection is down. The page opened after it is
+      # drawn from the new number, but a focused field keeps the old one while
+      # "shown" follows the stored one, unless it is drawn anew.
       {:ok, _} = MinStockSettings.set_min_quantity(item.uuid, "55")
-      recover.(%{"min_quantity" => "10", "shown" => "10"})
-      second = input_id.()
+      {:ok, lv, _html} = live(conn, path())
+      first = input_id.(lv)
+      recover.(lv, %{"min_quantity" => "10", "shown" => "10"})
+      second = input_id.(lv)
       refute second == first
+      assert has_element?(lv, ~s(input[id="#{second}"][value="55"]))
       assert Decimal.equal?(MinStockSettings.get_min_quantity(item.uuid), Decimal.new("55"))
 
       # The same for a zero cleared by focus.
-      recover.(%{"min_quantity" => "", "shown" => "0"})
-      third = input_id.()
+      recover.(lv, %{"min_quantity" => "", "shown" => "0"})
+      third = input_id.(lv)
       refute third in [first, second]
       assert Decimal.equal?(MinStockSettings.get_min_quantity(item.uuid), Decimal.new("55"))
 
       # A typed number is written and the field is left alone, also over a rebuild
       # of the rows.
-      recover.(%{"min_quantity" => "12", "shown" => "55"})
-      assert input_id.() == third
+      recover.(lv, %{"min_quantity" => "12", "shown" => "55"})
+      assert input_id.(lv) == third
       assert Decimal.equal?(MinStockSettings.get_min_quantity(item.uuid), Decimal.new("12"))
 
-      recover.(%{"min_quantity" => "12"})
-      assert input_id.() == third
-      recover.(%{"min_quantity" => "13"})
-      refute input_id.() == third
+      recover.(lv, %{"min_quantity" => "12"})
+      assert input_id.(lv) == third
+      recover.(lv, %{"min_quantity" => "13"})
+      refute input_id.(lv) == third
       assert Decimal.equal?(MinStockSettings.get_min_quantity(item.uuid), Decimal.new("12"))
     end
 
@@ -1272,13 +1277,11 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
       refute_push_event(lv, @refocus, %{})
     end
 
-    test "an untouched minimum is compared with the one the page loaded", %{conn: conn} do
+    test "an untouched minimum is compared without a query", %{conn: conn} do
       {lv, item} = with_minimum(conn)
       field = "input#stock-min-#{item.uuid}"
       assert has_element?(lv, field)
-
-      # Changed behind the page's back: the page still shows 5.
-      {:ok, _} = MinStockSettings.set_min_quantity(item.uuid, "7")
+      tell_minimum_queries(lv.pid)
 
       render_hook(lv, "recover_min_quantity", %{
         "item_uuid" => item.uuid,
@@ -1286,7 +1289,30 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
         "shown" => "5"
       })
 
+      refute_received :minimum_query
       assert has_element?(lv, field)
+
+      # The counter does see the page's queries: a write reads the table.
+      render_hook(lv, "set_min_quantity", %{"item_uuid" => item.uuid, "min_quantity" => "6"})
+      assert_received :minimum_query
+    end
+
+    # Ecto emits a query's event in the process that ran it.
+    defp tell_minimum_queries(pid) do
+      test = self()
+      handler = "minimum-queries-#{System.unique_integer([:positive])}"
+
+      :telemetry.attach(
+        handler,
+        [:phoenix_kit_warehouse, :test, :repo, :query],
+        fn _event, _measurements, meta, _config ->
+          if self() == pid and meta.source == "phoenix_kit_warehouse_min_stock",
+            do: send(test, :minimum_query)
+        end,
+        nil
+      )
+
+      on_exit(fn -> :telemetry.detach(handler) end)
     end
   end
 end

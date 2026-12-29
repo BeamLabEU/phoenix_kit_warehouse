@@ -46,7 +46,7 @@ defmodule PhoenixKitWarehouse.Web.JSHooksTest do
     [%{file: file, global: global, hooks: hooks}] = PhoenixKitWarehouse.js_sources()
 
     script = """
-    const window = {};
+    const window = { addEventListener() {} };
     new Function("window", require("fs").readFileSync(process.argv[1], "utf8"))(window);
     console.log(Object.keys(window[process.argv[2]]).join(","));
     """

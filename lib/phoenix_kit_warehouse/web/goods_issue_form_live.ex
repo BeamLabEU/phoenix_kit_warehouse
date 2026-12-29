@@ -437,8 +437,6 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
   def handle_event("recover_reason", _params, socket),
     do: {:noreply, assign(socket, :redraw, System.unique_integer([:positive]))}
 
-  defp reason_select_id(redraw), do: "gi-reason-select#{redraw}"
-
   # ---------------------------------------------------------------------------
   # Save draft
   # ---------------------------------------------------------------------------
@@ -1440,6 +1438,8 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
   defp ensure_saved(%PhoenixKitWarehouse.GoodsIssue{} = issue, _attrs) do
     {:ok, issue}
   end
+
+  defp reason_select_id(redraw), do: "gi-reason-select#{redraw}"
 
   defp fmt_qty(nil), do: "0"
   defp fmt_qty(%Decimal{} = d), do: StockLedger.format_quantity(d)
