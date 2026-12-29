@@ -249,8 +249,10 @@ defmodule PhoenixKitWarehouse.Web.InventoriesLiveTabsTest do
 
       {:ok, _lv, html} = live(conn, inventories_path())
 
-      doc1_pos = :binary.match(html, "##{doc1.number}") |> elem(0)
-      doc2_pos = :binary.match(html, "##{doc2.number}") |> elem(0)
+      # By uuid: on a fresh database the numbers are small, and "#3" is also the
+      # start of a color elsewhere on the page.
+      doc1_pos = :binary.match(html, doc1.uuid) |> elem(0)
+      doc2_pos = :binary.match(html, doc2.uuid) |> elem(0)
 
       assert doc2_pos < doc1_pos,
              "Expected doc2 (##{doc2.number}) before doc1 (##{doc1.number}) in the list"
