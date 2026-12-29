@@ -13,6 +13,8 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLiveTest do
   alias PhoenixKitWarehouse.StockLedger, as: Warehouse
   alias PhoenixKitWarehouse.Test.Repo
 
+  import PhoenixKitWarehouse.Test.FormRecovery, only: [input_id: 2]
+
   # Start each test from a clean warehouse so count-sheet seeding (which reads
   # all current stock) is deterministic regardless of other data in the DB.
   setup do
@@ -298,7 +300,7 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLiveTest do
       assert Decimal.equal?(line["counted_quantity"], Decimal.new("0.25"))
     end
 
-    test "set_counted rejects garbage like before (falls back to 0)", %{conn: conn} do
+    test "set_counted keeps the count on garbage", %{conn: conn} do
       admin = create_admin_user()
       cat = create_catalogue!()
       item = create_active_item!(cat)
@@ -313,7 +315,7 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLiveTest do
       |> render_change(%{"index" => "0", "counted_quantity" => "abc"})
 
       [line] = :sys.get_state(lv.pid).socket.assigns.lines
-      assert Decimal.equal?(line["counted_quantity"], Decimal.new("0"))
+      assert Decimal.equal?(line["counted_quantity"], Decimal.new("5"))
     end
 
     test "set_price accepts a comma value unrounded", %{conn: conn} do
@@ -471,6 +473,139 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLiveTest do
 
       assert Inventories.get_document!(doc_uuid).location_uuid == loc_a.uuid
       refute has_element?(lv, "[phx-click='confirm_location_change']")
+    end
+  end
+
+  describe "a text that is not a number on the count sheet" do
+    setup %{conn: conn} do
+      admin = create_admin_user()
+      cat = create_catalogue!()
+      item = create_active_item!(cat)
+      {:ok, _} = Warehouse.upsert_quantity(item.uuid, "5", unit_value: Decimal.new("10.00"))
+
+      conn = log_in_admin(conn, admin)
+      {lv, _html} = follow_to_items_with_value(conn)
+
+      {:ok, lv: lv, item: item, conn: conn, admin: admin}
+    end
+
+    defp count_line(lv) do
+      [line] = :sys.get_state(lv.pid).socket.assigns.lines
+      line
+    end
+
+    defp typed(lv, event, field, value),
+      do: render_change(lv, event, %{"index" => "0", field => value})
+
+    # The field is drawn anew, showing `shown`.
+    defp assert_redrawn(lv, html, before, field, shown) do
+      drawn = input_id(html, field)
+      refute drawn == input_id(before, field)
+      assert has_element?(lv, ~s(input##{drawn}[value="#{shown}"]))
+    end
+
+    test "a refused count leaves the line as it was", %{lv: lv, item: item} do
+      line = count_line(lv)
+
+      for bad <- ["abc", "12\u0448\u0442", "-5"] do
+        before = render(lv)
+        html = typed(lv, "set_counted", "counted_quantity", bad)
+
+        assert html =~ "#{item.name}: enter a number", inspect(bad)
+        assert count_line(lv) == line, inspect(bad)
+        assert_redrawn(lv, html, before, "counted_quantity", "5")
+      end
+    end
+
+    test "an emptied count is not a count of zero", %{lv: lv} do
+      line = count_line(lv)
+      before = render(lv)
+
+      html = typed(lv, "set_counted", "counted_quantity", "")
+
+      assert html =~ "Enter 0 if there is none"
+      assert count_line(lv) == line
+      assert_redrawn(lv, html, before, "counted_quantity", "5")
+    end
+
+    test "zero typed is a count", %{lv: lv} do
+      typed(lv, "set_counted", "counted_quantity", "0")
+
+      assert %{"counted_by" => "manual"} = line = count_line(lv)
+      assert Decimal.equal?(line["counted_quantity"], Decimal.new("0"))
+    end
+
+    test "a refused or emptied count keeps the photo count", %{conn: conn, admin: admin} do
+      lines = [
+        %{
+          "item_uuid" => Ecto.UUID.generate(),
+          "name" => "Counted by photo",
+          "counted_quantity" => "7",
+          "base_qty" => "0",
+          "counted_by" => "ai",
+          "ai_basis" => "seen",
+          "ai_parts" => [%{"qty" => "7", "basis" => "seen"}]
+        }
+      ]
+
+      {:ok, doc} = Inventories.create_draft(%{lines: lines, created_by_uuid: admin.uuid})
+      {:ok, lv, _html} = live(conn, edit_path(doc.uuid) <> "/items")
+      line = count_line(lv)
+
+      for bad <- ["abc", ""] do
+        typed(lv, "set_counted", "counted_quantity", bad)
+        assert count_line(lv) == line, inspect(bad)
+      end
+    end
+
+    test "a refused price keeps the price; an emptied one erases it", %{lv: lv, item: item} do
+      line = count_line(lv)
+
+      for bad <- ["abc", "-5"] do
+        before = render(lv)
+        html = typed(lv, "set_price", "unit_value", bad)
+
+        assert html =~ "#{item.name}: enter a number", inspect(bad)
+        assert count_line(lv) == line, inspect(bad)
+        assert_redrawn(lv, html, before, "unit_value", "10")
+      end
+
+      typed(lv, "set_price", "unit_value", "")
+      assert count_line(lv)["unit_value"] == nil
+    end
+
+    test "a refused or emptied sum keeps the price and shows the sum", %{lv: lv, item: item} do
+      line = count_line(lv)
+
+      for {bad, said?} <- [{"abc", true}, {"-5", true}, {"", false}] do
+        before = render(lv)
+        html = typed(lv, "set_sum", "sum", bad)
+
+        if said?, do: assert(html =~ "#{item.name}: enter a number", inspect(bad))
+        assert count_line(lv) == line, inspect(bad)
+        assert_redrawn(lv, html, before, "sum", "50")
+      end
+    end
+
+    test "a sum typed over a count of zero is not left in its field", %{lv: lv} do
+      typed(lv, "set_counted", "counted_quantity", "0")
+      before = render(lv)
+
+      html = typed(lv, "set_sum", "sum", "80")
+
+      assert_redrawn(lv, html, before, "sum", "0")
+    end
+
+    test "posting after a refused count takes the one on the screen", %{lv: lv, item: item} do
+      typed(lv, "set_counted", "counted_quantity", "7")
+      typed(lv, "set_counted", "counted_quantity", "abc")
+
+      render_click(lv, "post", %{})
+
+      assert Decimal.equal?(
+               Warehouse.get_quantity(item.uuid, Warehouse.default_location_uuid()),
+               Decimal.new("7")
+             )
     end
   end
 end

@@ -187,6 +187,49 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
       assert saved.() == nil
     end
 
+    test "refuses a minimum that is not a number; an emptied one is zero", %{conn: conn} do
+      cat = create_catalogue!()
+      item = create_item!(cat, "Alpha Widget")
+      {:ok, _} = StockLedger.upsert_quantity(item.uuid, "4")
+      {:ok, _} = MinStockSettings.set_min_quantity(item.uuid, "5")
+
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+      render_click(element(lv, ~s([phx-click="set_stock_view"][phx-value-view="flat"])))
+      add_flat_column(lv, "min_quantity", "item,catalogue,quantity,total_value,min_quantity")
+
+      type = fn value ->
+        lv
+        |> element("#stock-min-form-#{item.uuid}")
+        |> render_change(%{"item_uuid" => item.uuid, "min_quantity" => value})
+      end
+
+      stored? = fn value ->
+        Decimal.equal?(MinStockSettings.get_min_quantity(item.uuid), Decimal.new(value))
+      end
+
+      for bad <- ["abc", "12\u0448\u0442"] do
+        assert type.(bad) =~ "Alpha Widget: enter a number", inspect(bad)
+        assert stored?.("5"), inspect(bad)
+      end
+
+      # During recovery: nothing written, one general message.
+      {:ok, other_tab, _html} = live(login(conn, admin()), path())
+
+      html =
+        render_hook(other_tab, "recover_min_quantity", %{
+          "item_uuid" => item.uuid,
+          "min_quantity" => "abc",
+          "shown" => "5"
+        })
+
+      assert html =~ "Some minimum quantities were not restored"
+      refute html =~ "enter a number"
+      assert stored?.("5")
+
+      type.("")
+      assert stored?.("0")
+    end
+
     test "draws a refused minimum back to the saved one, in its row only", %{conn: conn} do
       cat = create_catalogue!()
       item = create_item!(cat, "Alpha Widget")
@@ -216,7 +259,7 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
       first = input_id.(item.uuid)
       neighbour = input_id.(other.uuid)
 
-      assert type.("-1") =~ "Minimum quantity must be zero or greater"
+      assert type.("-1") =~ "Alpha Widget: enter a number"
       assert stored?.("5")
       second = input_id.(item.uuid)
       refute second == first

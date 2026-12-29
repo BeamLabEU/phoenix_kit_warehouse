@@ -217,9 +217,87 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
     view
   end
 
+  test "posting after a refused quantity takes the one on the screen", %{conn: conn} do
+    doc = draft(:goods_receipt, ["3"])
+    [a] = doc.items
+    view = open(conn, doc)
+
+    type(view, doc.event, 0, doc.field, "abc")
+    render_click(view, "post")
+
+    assert doc.get.(doc.record.uuid).status == "posted"
+    assert stored(doc) == [{a, "3"}]
+    assert Decimal.equal?(StockLedger.get_quantity(a, @location), Decimal.new("3"))
+  end
+
   for kind <- ~w(internal_order transfer goods_issue goods_receipt supplier_order)a do
     describe "#{kind}: a reconnect" do
       @kind kind
+
+      test "refuses a text that is not a quantity, draws the number back and names the item",
+           %{conn: conn} do
+        doc = draft(@kind, ["3", "4"])
+        [a, b] = doc.items
+
+        {:ok, _} =
+          doc.save.(doc.record, [
+            Map.put(line(a, doc.field, "3"), "name", "Hinge"),
+            Map.put(line(b, doc.field, "4"), "name", "Handle")
+          ])
+
+        view = open(conn, doc)
+
+        for bad <- ["abc", "12шт", "-5"] do
+          before = input_id(render(view), doc.field, 1)
+          html = type(view, doc.event, 1, doc.field, bad)
+
+          assert html =~ "Handle: enter a number", inspect(bad)
+          drawn = input_id(html, doc.field, 1)
+          refute drawn == before, inspect(bad)
+          assert has_element?(view, ~s(input##{drawn}[value="4"]))
+        end
+
+        save(view)
+        assert stored(doc) == [{a, "3"}, {b, "4"}]
+      end
+
+      test "takes an emptied field for zero", %{conn: conn} do
+        doc = draft(@kind, ["3"])
+        [a] = doc.items
+        view = open(conn, doc)
+
+        type(view, doc.event, 0, doc.field, "")
+        save(view)
+
+        assert stored(doc) == [{a, "0"}]
+      end
+
+      test "does not restore a text that is not a quantity, and says it once", %{conn: conn} do
+        doc = draft(@kind, ["3", "0"])
+        [a, b] = doc.items
+        old = conn |> open(doc) |> render()
+
+        view = open(conn, doc)
+        first = render(view)
+
+        reconnect(old, view, fn fields ->
+          %{fields | doc.field => if(fields["line"] == a, do: "abc", else: "-5")}
+        end)
+
+        html = render(view)
+        refute html =~ "enter a number"
+        assert html =~ "Check the marked lines"
+
+        # Each field holds the refused text until it is drawn anew, the one
+        # saved as zero too.
+        for {item, nth} <- [{a, 0}, {b, 1}] do
+          assert has_element?(view, changed(doc, item), "not restored")
+          refute input_id(html, doc.field, nth) == input_id(first, doc.field, nth)
+        end
+
+        save(view)
+        assert stored(doc) == [{a, "3"}, {b, "0"}]
+      end
 
       test "keeps what was typed and not saved", %{conn: conn} do
         doc = draft(@kind, ["1", "2", "3"])
