@@ -299,15 +299,15 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
         socket
       ) do
     case TypedNumber.parse(raw) do
-      :refused ->
-        message = TypedNumber.refused_message(row_name(socket, item_uuid))
-        {:noreply, socket |> redraw_min_field(item_uuid) |> put_flash(:error, message)}
-
       :empty ->
         save_min_quantity(socket, item_uuid, Decimal.new(0))
 
       {:ok, quantity} ->
         save_min_quantity(socket, item_uuid, quantity)
+
+      reason ->
+        message = TypedNumber.refused_message(reason, row_name(socket, item_uuid))
+        {:noreply, socket |> redraw_min_field(item_uuid) |> put_flash(:error, message)}
     end
   end
 
@@ -325,7 +325,7 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
     shown = StockLedger.to_decimal_or_nil(params["shown"])
 
     cond do
-      TypedNumber.parse(raw) == :refused ->
+      TypedNumber.refused?(raw) ->
         message =
           dgettext(
             "default",

@@ -39,6 +39,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
   alias PhoenixKitWarehouse.Web.FilesFolderError
   alias PhoenixKitWarehouse.Web.LineKeys
   alias PhoenixKitWarehouse.Web.{TrashActions, TrashMessages}
+  alias PhoenixKitWarehouse.Web.TypedNumber
 
   alias PhoenixKit.Utils.Routes
 
@@ -292,6 +293,11 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
       do:
         {:noreply,
          TrashActions.refuse_trashed(socket, :issue, &reload_issue/1, &resume_files_tab/1)}
+
+  # Something typed was not taken: this press says so, the next one goes on.
+  def handle_event("post", _params, %{assigns: %{unaccepted: unaccepted}} = socket)
+      when map_size(unaccepted) > 0,
+      do: {:noreply, TypedNumber.hold_posting(socket)}
 
   # "Move to trash" of the form's own issue (TrashActions); the uuid is the
   # form's, not the browser's. After the move the form is drawn as trashed.

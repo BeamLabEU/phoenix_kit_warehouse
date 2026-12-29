@@ -1097,15 +1097,16 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
   # format_input_decimal/1 returns "" — never nil — for a missing value, and ""
   # is truthy, so the `|| "—"` these read-only cells used to carry could never
   # fire and the placeholder never appeared.
+  defp blank_to_dash(""), do: "—"
+  defp blank_to_dash(value), do: value
+
+  # The DOM id of a count sheet input; it changes when the input is drawn anew.
   defp count_input_id(field, index, redraw) do
     case Map.fetch(redraw, {field, index}) do
       {:ok, n} -> "#{field}-input-#{index}-#{n}"
       :error -> "#{field}-input-#{index}"
     end
   end
-
-  defp blank_to_dash(""), do: "—"
-  defp blank_to_dash(value), do: value
 
   defp format_input_decimal(nil), do: ""
   defp format_input_decimal(""), do: ""

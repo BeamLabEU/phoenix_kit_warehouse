@@ -48,6 +48,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
   alias PhoenixKitWarehouse.Web.LineKeys
   alias PhoenixKitWarehouse.Web.TrashActions
   alias PhoenixKitWarehouse.Web.TrashMessages
+  alias PhoenixKitWarehouse.Web.TypedNumber
 
   alias PhoenixKit.Utils.Routes
   alias PhoenixKitCatalogue.Catalogue
@@ -371,6 +372,11 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
       do:
         {:noreply,
          TrashActions.refuse_trashed(socket, :order, &reload_order/1, &resume_files_tab/1)}
+
+  # Something typed was not taken: this press says so, the next one goes on.
+  def handle_event("post", _params, %{assigns: %{unaccepted: unaccepted}} = socket)
+      when map_size(unaccepted) > 0,
+      do: {:noreply, TypedNumber.hold_posting(socket)}
 
   # A form without a version never read its buffer from the draft: it does not
   # write unchecked, it reads the draft again, as on a stale write.

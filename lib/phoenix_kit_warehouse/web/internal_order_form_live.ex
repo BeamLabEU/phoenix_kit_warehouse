@@ -54,6 +54,7 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
   alias PhoenixKitWarehouse.Web.SupplierOrderPreview, as: Preview
   alias PhoenixKitWarehouse.Web.TrashActions
   alias PhoenixKitWarehouse.Web.TrashMessages
+  alias PhoenixKitWarehouse.Web.TypedNumber
 
   # Events that change the document, its links or what is made from it. A
   # document in the trash answers none of them; the buttons are hidden, this
@@ -266,6 +267,11 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
          socket
          |> assign(:preview, nil)
          |> TrashActions.refuse_trashed(:order, &reload_order/1, &resume_files_tab/1)}
+
+  # Something typed was not taken: this press says so, the next one goes on.
+  def handle_event("conduct", _params, %{assigns: %{unaccepted: unaccepted}} = socket)
+      when map_size(unaccepted) > 0,
+      do: {:noreply, TypedNumber.hold_posting(socket)}
 
   # "Move to trash" of the form's own document (TrashActions); the uuid is the
   # form's, not the browser's. After the move the form is drawn as trashed.
@@ -559,6 +565,7 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
   @impl true
   def handle_event("remove_line", params, socket) do
     lines = LineKeys.delete_line(socket.assigns.lines, params["line"])
+    socket = TypedNumber.release_line(socket, params["line"])
     {:noreply, socket |> assign(:lines, lines) |> LineKeys.clear_note(params["line"])}
   end
 
@@ -1551,6 +1558,15 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
     {:ok, order}
   end
 
+  # A posted document's quantity is read straight out of its jsonb line, where
+  # it may still carry the `numeric(_, 6)` padding that a pre-normalisation
+  # write left behind ("5.000000"). The editable branch renders through an
+  # input, which is trimmed on the way in; this read-only branch had no such
+  # step, so the same number read differently depending on whether the document
+  # was posted before or after quantities started being normalised on write —
+  # and on a posted document nobody can edit the value to "fix" the display.
+  # A blank stays an em dash: `format_quantity/1` would turn a missing value
+  # into "0", a claim the document does not make.
   defp fmt_stored_qty(nil), do: "—"
   defp fmt_stored_qty(""), do: "—"
   defp fmt_stored_qty(value), do: StockLedger.format_quantity(value)

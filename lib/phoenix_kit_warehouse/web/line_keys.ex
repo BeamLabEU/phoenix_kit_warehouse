@@ -88,26 +88,38 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
     key = params["line"]
 
     case TypedNumber.parse(params[field]) do
-      :refused -> refuse(socket, key)
       :empty -> put_number(socket, key, field, store.(Decimal.new(0)))
       {:ok, number} -> put_number(socket, key, field, store.(number))
+      reason -> refuse(socket, key, reason)
     end
   end
 
   defp put_number(socket, key, field, number) do
     lines = update_line(socket.assigns.lines, key, &Map.put(&1, field, number))
-    put_quantity(socket, lines, key, field)
+    socket |> TypedNumber.release({key, :quantity}) |> put_quantity(lines, key, field)
   end
 
-  defp refuse(socket, key) do
-    case Enum.find(keyed(socket.assigns.lines), fn {_line, k} -> k == key end) do
-      {line, _key} ->
-        message = TypedNumber.refused_message(item_name(socket, line))
-        socket |> redraw(key) |> put_flash(:error, message)
-
+  defp refuse(socket, key, reason) do
+    case line_at(socket, key) do
       nil ->
         socket
+
+      line ->
+        message = TypedNumber.refused_message(reason, item_name(socket, line))
+        socket |> redraw(key) |> hold_line(key) |> put_flash(:error, message)
     end
+  end
+
+  # Holds the posting button for the line `key` names, if the page has it.
+  defp hold_line(socket, key) do
+    case line_at(socket, key) do
+      nil -> socket
+      line -> TypedNumber.hold(socket, {key, :quantity}, item_name(socket, line))
+    end
+  end
+
+  defp line_at(socket, key) do
+    Enum.find_value(keyed(socket.assigns.lines), fn {line, k} -> k == key && line end)
   end
 
   defp item_name(socket, line),
@@ -202,11 +214,11 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
     typed_by_person? = typed && saved && !Decimal.equal?(typed, saved)
 
     cond do
-      TypedNumber.parse(params[field]) == :refused ->
+      TypedNumber.refused?(params[field]) ->
         socket = redraw(socket, key)
 
         if stored_quantity(doc, field, key),
-          do: {:noreply, note(socket, key, :emptied)},
+          do: {:noreply, socket |> note(key, :emptied) |> hold_line(key)},
           else: {:noreply, socket}
 
       typed_by_person? && !twin?(stored, key) ->

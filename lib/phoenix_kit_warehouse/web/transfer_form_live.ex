@@ -69,6 +69,7 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
   alias PhoenixKitWarehouse.Web.FilesFolderError
   alias PhoenixKitWarehouse.Web.{ItemSelectorScope, TrashActions, TrashMessages}
   alias PhoenixKitWarehouse.Web.LineKeys
+  alias PhoenixKitWarehouse.Web.TypedNumber
 
   # Events that change the transfer or its links. A transfer in the trash
   # answers none of them; the buttons are hidden, this is for a stale event.
@@ -277,6 +278,11 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
   def handle_event(event, _params, %{assigns: %{transfer: %{deleted_at: %DateTime{}}}} = socket)
       when event in @trash_blocked,
       do: refuse_trashed(socket)
+
+  # Something typed was not taken: this press says so, the next one goes on.
+  def handle_event("ship", _params, %{assigns: %{unaccepted: unaccepted}} = socket)
+      when map_size(unaccepted) > 0,
+      do: {:noreply, TypedNumber.hold_posting(socket)}
 
   def handle_event(
         event,
@@ -494,11 +500,14 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
   @impl true
   def handle_event("remove_line", params, socket) do
     lines = LineKeys.delete_line(socket.assigns.lines, params["line"])
+    socket = TypedNumber.release_line(socket, params["line"])
     {:noreply, socket |> assign(:lines, lines) |> LineKeys.clear_note(params["line"])}
   end
 
   @impl true
   def handle_event("set_transfer_qty", params, socket) do
+    # A negative quantity must never get into a line: `issue_quantity/3`'s
+    # guarded decrement would add it to the source stock. `TypedNumber` refuses it.
     {:noreply,
      LineKeys.set_quantity(socket, params, "transfer_quantity", &StockLedger.format_quantity/1)}
   end

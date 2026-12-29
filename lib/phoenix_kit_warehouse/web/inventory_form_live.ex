@@ -36,6 +36,7 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLive do
   alias PhoenixKitWarehouse.Inventories
   alias PhoenixKitWarehouse.InventoryAI
   alias PhoenixKitWarehouse.InventoryAI.Lines
+  alias PhoenixKitWarehouse.LineOptions
   alias PhoenixKitWarehouse.StockLedger
   alias PhoenixKitWarehouse.StorageFolders
   alias PhoenixKitWarehouse.Web.Components.{CommentsPanel, TrashAction, WarehouseBrowser}
@@ -390,6 +391,11 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLive do
       when event in @trash_blocked,
       do: {:noreply, refuse_trashed(socket)}
 
+  # Something typed was not taken: this press says so, the next one goes on.
+  def handle_event(event, _params, %{assigns: %{unaccepted: unaccepted}} = socket)
+      when event in ~w(post repost) and map_size(unaccepted) > 0,
+      do: {:noreply, TypedNumber.hold_posting(socket)}
+
   # "Move to trash" of the form's own stocktake (TrashActions); the uuid is
   # the form's, not the browser's. After the move the form is drawn as trashed.
   def handle_event(event, _params, %{assigns: %{doc: nil}} = socket)
@@ -464,6 +470,7 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLive do
 
   @impl true
   def handle_event("remove_line", %{"index" => index_str}, socket) do
+    socket = TypedNumber.release_line(socket, line_ref(socket, String.to_integer(index_str)))
     index = String.to_integer(index_str)
     lines = List.delete_at(socket.assigns.lines, index)
 
@@ -476,20 +483,23 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLive do
 
     case TypedNumber.parse(params["counted_quantity"]) do
       {:ok, qty} ->
-        {:noreply, count_line(socket, index, qty)}
+        {:noreply, socket |> release_count_field(:counted, index) |> count_line(index, qty)}
 
       # A line has no "not counted" state - posting reads a missing count as
       # zero - so an emptied field keeps the count it had.
       :empty ->
         message =
-          dgettext("default", "%{item}: an empty field is not a count. Enter 0 if there is none.",
-            item: line_name(socket, index)
+          &dgettext(
+            "default",
+            "%{item}: an empty field is not a count. Enter 0 if there is none.",
+            item: &1
           )
 
-        {:noreply, socket |> redraw_count_field(:counted, index) |> put_flash(:error, message)}
+        {:noreply, refuse_count_field(socket, :counted, index, message)}
 
-      :refused ->
-        {:noreply, refuse_count_field(socket, :counted, index)}
+      reason ->
+        message = &TypedNumber.refused_message(reason, &1)
+        {:noreply, refuse_count_field(socket, :counted, index, message)}
     end
   end
 
@@ -498,9 +508,15 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLive do
     index = String.to_integer(params["index"])
 
     case TypedNumber.parse(params["unit_value"]) do
-      {:ok, unit_value} -> {:noreply, price_line(socket, index, unit_value)}
-      :empty -> {:noreply, price_line(socket, index, nil)}
-      :refused -> {:noreply, refuse_count_field(socket, :price, index)}
+      {:ok, unit_value} ->
+        {:noreply, socket |> release_count_field(:price, index) |> price_line(index, unit_value)}
+
+      :empty ->
+        {:noreply, socket |> release_count_field(:price, index) |> price_line(index, nil)}
+
+      reason ->
+        message = &TypedNumber.refused_message(reason, &1)
+        {:noreply, refuse_count_field(socket, :price, index, message)}
     end
   end
 
@@ -511,9 +527,6 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLive do
     counted = StockLedger.to_decimal(line && line["counted_quantity"])
 
     case TypedNumber.parse(params["sum"]) do
-      :refused ->
-        {:noreply, refuse_count_field(socket, :sum, index)}
-
       {:ok, sum} ->
         if Decimal.compare(counted, Decimal.new(0)) == :gt do
           unit_value = Decimal.div(sum, counted) |> Decimal.round(2)
@@ -521,15 +534,28 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLive do
           lines =
             List.update_at(socket.assigns.lines, index, &Map.put(&1, "unit_value", unit_value))
 
-          {:noreply, assign(socket, :lines, lines)}
+          {:noreply, socket |> release_count_field(:sum, index) |> assign(:lines, lines)}
         else
           # Nothing counted to divide the sum by: the price stays.
-          {:noreply, redraw_count_field(socket, :sum, index)}
+          message =
+            &dgettext("default", "%{item}: enter the count first, then the sum.", item: &1)
+
+          {:noreply, refuse_count_field(socket, :sum, index, message)}
         end
 
-      # No sum: the price stays, and the field shows the sum it stands for.
       :empty ->
-        {:noreply, redraw_count_field(socket, :sum, index)}
+        message =
+          &dgettext(
+            "default",
+            "%{item}: an empty field is not a sum. To drop the value, empty the price field.",
+            item: &1
+          )
+
+        {:noreply, refuse_count_field(socket, :sum, index, message)}
+
+      reason ->
+        message = &TypedNumber.refused_message(reason, &1)
+        {:noreply, refuse_count_field(socket, :sum, index, message)}
     end
   end
 
@@ -1559,9 +1585,24 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLive do
     update(socket, :count_redraw, &Map.put(&1, {field, index}, id))
   end
 
-  defp refuse_count_field(socket, field, index) do
-    message = TypedNumber.refused_message(line_name(socket, index))
-    socket |> redraw_count_field(field, index) |> put_flash(:error, message)
+  # A value that was not taken: the field is drawn anew, the person is told and
+  # the posting button is held once.
+  defp refuse_count_field(socket, field, index, message) do
+    item = line_name(socket, index)
+
+    socket
+    |> redraw_count_field(field, index)
+    |> TypedNumber.hold({line_ref(socket, index), field}, item)
+    |> put_flash(:error, message.(item))
+  end
+
+  defp release_count_field(socket, field, index),
+    do: TypedNumber.release(socket, {line_ref(socket, index), field})
+
+  # A line by what it is, not by its position, which a removal shifts.
+  defp line_ref(socket, index) do
+    line = Enum.at(socket.assigns.lines, index)
+    line && LineOptions.line_key(line)
   end
 
   defp line_name(socket, index) do
