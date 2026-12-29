@@ -89,6 +89,7 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
       |> assign(:lines, [])
       |> assign(:qty_redraw, %{})
       |> assign(:saved_qty, %{})
+      |> assign(:qty_notes, %{})
       |> assign(:note, "")
       |> assign(:names, %{})
       |> assign(:active_tab, :general)
@@ -558,7 +559,7 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
   @impl true
   def handle_event("remove_line", params, socket) do
     lines = LineKeys.delete_line(socket.assigns.lines, params["line"])
-    {:noreply, assign(socket, :lines, lines)}
+    {:noreply, socket |> assign(:lines, lines) |> LineKeys.clear_note(params["line"])}
   end
 
   @impl true
@@ -579,7 +580,7 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
         &Map.put(&1, "required_quantity", qty)
       )
 
-    {:noreply, assign(socket, :lines, lines)}
+    {:noreply, LineKeys.put_quantity(socket, lines, params["line"], "required_quantity")}
   end
 
   def handle_event("recover_required_qty", params, socket) do
@@ -1252,6 +1253,7 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
               locale={@locale}
               saved={@saved_qty}
               redraw={@qty_redraw}
+              notes={@qty_notes}
             />
             <LineExplanations.explanations
               id="internal-order-explanations"
@@ -1345,6 +1347,7 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
   attr(:posted?, :boolean, required: true)
   attr(:saved, :map, required: true)
   attr(:redraw, :map, required: true)
+  attr(:notes, :map, required: true)
   attr(:locale, :string, required: true)
 
   defp internal_order_lines_table(assigns) do
@@ -1404,6 +1407,12 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
                       wrapper_class="inline-block w-24"
                       phx-debounce="blur"
                       phx-hook="InvEnterBlur"
+                      aria-describedby={@notes[key] && "io-qty-changed-#{key}"}
+                    />
+                    <LineKeys.line_note
+                      id={"io-qty-changed-#{key}"}
+                      note={@notes[key]}
+                      stored={@saved[key]}
                     />
                   </form>
                 <% end %>

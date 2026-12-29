@@ -71,6 +71,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
       |> assign(:lines, [])
       |> assign(:qty_redraw, %{})
       |> assign(:saved_qty, %{})
+      |> assign(:qty_notes, %{})
       |> assign(:note, "")
       |> assign(:active_tab, :general)
       |> assign(:files_scope_folder_uuid, nil)
@@ -373,7 +374,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
         &Map.put(&1, "received_quantity", qty)
       )
 
-    {:noreply, assign(socket, :lines, lines)}
+    {:noreply, LineKeys.put_quantity(socket, lines, params["line"], "received_quantity")}
   end
 
   def handle_event("recover_received_qty", params, socket) do
@@ -1246,6 +1247,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
               posted?={@read_only?}
               saved={@saved_qty}
               redraw={@qty_redraw}
+              notes={@qty_notes}
             />
           </div>
         </div>
@@ -1383,6 +1385,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
   attr(:posted?, :boolean, required: true)
   attr(:saved, :map, required: true)
   attr(:redraw, :map, required: true)
+  attr(:notes, :map, required: true)
 
   defp goods_receipt_lines_table(assigns) do
     ~H"""
@@ -1445,6 +1448,12 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
                       wrapper_class="inline-block w-24"
                       phx-debounce="blur"
                       phx-hook="InvEnterBlur"
+                      aria-describedby={@notes[key] && "gr-rcv-changed-#{key}"}
+                    />
+                    <LineKeys.line_note
+                      id={"gr-rcv-changed-#{key}"}
+                      note={@notes[key]}
+                      stored={@saved[key]}
                     />
                   </form>
                 <% end %>

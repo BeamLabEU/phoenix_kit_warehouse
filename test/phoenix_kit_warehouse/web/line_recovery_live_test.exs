@@ -50,6 +50,7 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
   defp document(:internal_order) do
     %{
       segment: "internal-orders",
+      prefix: "io-qty",
       tab: "items",
       field: "required_quantity",
       event: "set_required_qty",
@@ -63,6 +64,7 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
   defp document(:transfer) do
     %{
       segment: "transfers",
+      prefix: "tr-qty",
       tab: "items",
       field: "transfer_quantity",
       event: "set_transfer_qty",
@@ -76,6 +78,7 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
   defp document(:goods_issue) do
     %{
       segment: "goods-issues",
+      prefix: "gi-iss",
       tab: "lines",
       field: "issued_quantity",
       event: "set_issued_qty",
@@ -89,6 +92,7 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
   defp document(:goods_receipt) do
     %{
       segment: "goods-receipts",
+      prefix: "gr-rcv",
       tab: "lines",
       field: "received_quantity",
       event: "set_received_qty",
@@ -108,6 +112,7 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
 
     %{
       segment: "supplier-orders",
+      prefix: "so-qty",
       tab: "lines",
       field: "ordered_quantity",
       event: "set_ordered_qty",
@@ -174,6 +179,33 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
   defp save_other(doc, quantity) do
     [a] = doc.items
     {:ok, _} = doc.save.(doc.record, [line(a, doc.field, quantity)])
+  end
+
+  # The warning at the line `item` names.
+  defp changed(doc, item), do: "##{doc.prefix}-changed-#{item}"
+
+  # Lines `a` and `b` hold 3 and 4; the page types 9 into `a`, then somebody
+  # else saves `others` while the page is away.
+  defp typed_and_away(conn, kind, others) do
+    doc = draft(kind, ["3", "4"])
+    [a, b] = doc.items
+    view = open(conn, doc)
+    type(view, doc.event, 0, doc.field, "9")
+    old = render(view)
+
+    [qa, qb] = others
+    {:ok, _} = doc.save.(doc.record, [line(a, doc.field, qa), line(b, doc.field, qb)])
+
+    view = open(conn, doc)
+    reconnect(old, view)
+    {view, doc}
+  end
+
+  defp away_again(view, conn, doc) do
+    old = render(view)
+    view = open(conn, doc)
+    reconnect(old, view)
+    view
   end
 
   # A recovery event made up by hand, as a typed number would look.
@@ -612,9 +644,152 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
     end)
   end
 
+  for kind <- ~w(internal_order transfer goods_issue goods_receipt supplier_order)a do
+    describe "#{kind}: a line somebody else changed while the page was away" do
+      @kind kind
+
+      test "is warned about at the line, with the stored quantity", %{conn: conn} do
+        {view, doc} = typed_and_away(conn, @kind, ["10", "4"])
+        [a, b] = doc.items
+
+        assert has_element?(view, changed(doc, a), "10")
+        refute has_element?(view, changed(doc, b))
+        save(view)
+        assert stored(doc) == [{a, "9"}, {b, "4"}]
+      end
+
+      test "is not warned about when it was another line", %{conn: conn} do
+        {view, doc} = typed_and_away(conn, @kind, ["3", "10"])
+        [a, b] = doc.items
+
+        refute has_element?(view, changed(doc, a))
+        refute has_element?(view, changed(doc, b))
+      end
+
+      test "is not warned about when the other change is the typed number", %{conn: conn} do
+        {view, doc} = typed_and_away(conn, @kind, ["9", "4"])
+        [a, _b] = doc.items
+
+        refute has_element?(view, changed(doc, a))
+      end
+
+      test "keeps the warning over a second reconnect, until Save", %{conn: conn} do
+        {view, doc} = typed_and_away(conn, @kind, ["10", "4"])
+        [a, _b] = doc.items
+        view = away_again(view, conn, doc)
+
+        assert has_element?(view, changed(doc, a), "10")
+        save(view)
+        refute has_element?(view, changed(doc, a))
+      end
+
+      test "says at the line that an emptied field was not restored", %{conn: conn} do
+        doc = draft(@kind, ["3"])
+        [a] = doc.items
+        view = open(conn, doc)
+        type(view, doc.event, 0, doc.field, "0")
+        old = render(view)
+
+        view = open(conn, doc)
+        # A field showing zero is cleared when it gets focus.
+        reconnect(old, view, &%{&1 | doc.field => ""})
+
+        assert has_element?(view, changed(doc, a), "not restored")
+        assert has_element?(view, changed(doc, a), "3")
+        view = away_again(view, conn, doc)
+        assert has_element?(view, changed(doc, a), "not restored")
+        save(view)
+        refute has_element?(view, changed(doc, a))
+        assert stored(doc) == [{a, "3"}]
+      end
+
+      test "says nothing about a zero that was only cleared on focus", %{conn: conn} do
+        doc = draft(@kind, ["0"])
+        [a] = doc.items
+        old = conn |> open(doc) |> render()
+
+        view = open(conn, doc)
+        reconnect(old, view, &%{&1 | doc.field => ""})
+
+        refute has_element?(view, changed(doc, a))
+      end
+
+      test "keeps the warning when the field sends the same number again", %{conn: conn} do
+        {view, doc} = typed_and_away(conn, @kind, ["10", "4"])
+        [a, _b] = doc.items
+
+        # Leaving a field sends what it holds once more.
+        type(view, doc.event, 0, doc.field, "9")
+        type(view, doc.event, 0, doc.field, "9.0")
+
+        assert has_element?(view, changed(doc, a), "10")
+      end
+
+      test "keeps the emptied warning when the stored number is sent", %{conn: conn} do
+        doc = draft(@kind, ["3"])
+        [a] = doc.items
+        view = open(conn, doc)
+        type(view, doc.event, 0, doc.field, "0")
+        old = render(view)
+
+        view = open(conn, doc)
+        reconnect(old, view, &%{&1 | doc.field => ""})
+        # Drawing the focused field anew makes the browser send the new one.
+        type(view, doc.event, 0, doc.field, "3")
+
+        assert has_element?(view, changed(doc, a), "not restored")
+      end
+
+      test "says it at the top as well, and ties the warning to its field", %{conn: conn} do
+        {view, doc} = typed_and_away(conn, @kind, ["10", "4"])
+        [a, _b] = doc.items
+
+        assert render(view) =~ "Check the marked lines"
+        assert has_element?(view, ~s(input[aria-describedby="#{doc.prefix}-changed-#{a}"]))
+      end
+
+      test "drops the warning once the person changes the quantity", %{conn: conn} do
+        {view, doc} = typed_and_away(conn, @kind, ["10", "4"])
+        [a, _b] = doc.items
+
+        type(view, doc.event, 0, doc.field, "8")
+
+        refute has_element?(view, changed(doc, a))
+        refute view |> away_again(conn, doc) |> has_element?(changed(doc, a))
+      end
+    end
+  end
+
   for kind <- ~w(internal_order transfer)a do
     describe "#{kind}: a line removed or added and not saved" do
       @kind kind
+
+      test "a removed line takes its warning with it", %{conn: conn} do
+        {:ok, catalogue} =
+          Catalogue.create_catalogue(%{name: "Cat #{System.unique_integer([:positive])}"})
+
+        {:ok, item} =
+          Catalogue.create_item(%{
+            name: "Readded",
+            catalogue_uuid: catalogue.uuid,
+            status: "active"
+          })
+
+        doc = draft(@kind, ["3"], [item.uuid])
+        view = open(conn, doc)
+        type(view, doc.event, 0, doc.field, "9")
+        old = render(view)
+        {:ok, _} = doc.save.(doc.record, [line(item.uuid, doc.field, "10")])
+        view = open(conn, doc)
+        reconnect(old, view)
+        assert has_element?(view, changed(doc, item.uuid))
+
+        render_click(view, "remove_line", %{"line" => item.uuid})
+        send(view.pid, {:items_selected, %{picks: [%{uuid: item.uuid, qty: Decimal.new("1")}]}})
+
+        assert has_element?(view, ~s(input[name="#{doc.field}"]))
+        refute has_element?(view, changed(doc, item.uuid))
+      end
 
       test "a removed line comes back and the others keep their quantities", %{conn: conn} do
         doc = draft(@kind, ["1", "2", "3"])

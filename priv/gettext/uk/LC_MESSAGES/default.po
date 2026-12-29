@@ -3293,3 +3293,18 @@ msgstr "Група"
 #, elixir-autogen, elixir-format
 msgid "Quantities of lines with the same item were not restored after reconnecting. Check them."
 msgstr "Кількості в рядках з тим самим товаром не відновлено після перепідключення. Перевірте їх."
+
+#: lib/phoenix_kit_warehouse/web/line_keys.ex
+#, elixir-autogen, elixir-format
+msgid "Changed elsewhere. Saved quantity: %{quantity}"
+msgstr "Змінено в іншому місці. Збережена кількість: %{quantity}"
+
+#: lib/phoenix_kit_warehouse/web/line_keys.ex
+#, elixir-autogen, elixir-format
+msgid "Your change was not restored. Saved quantity: %{quantity}"
+msgstr "Вашу правку не відновлено. Збережена кількість: %{quantity}"
+
+#: lib/phoenix_kit_warehouse/web/line_keys.ex
+#, elixir-autogen, elixir-format
+msgid "Some quantities were changed elsewhere or not restored. Check the marked lines."
+msgstr "Частину кількостей змінено в іншому місці або не відновлено. Перевірте позначені рядки."
