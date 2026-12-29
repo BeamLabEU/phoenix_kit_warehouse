@@ -330,7 +330,7 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
         type(view, doc.event, 0, doc.field, "abc")
 
         assert_push_event(view, "phoenix_kit_warehouse:refocus", %{id: id})
-        assert has_element?(view, ~s(input[id="#{id}"][data-pkw-redrawn]))
+        assert has_element?(view, filled_by_the_script() <> ~s([id="#{id}"]))
       end
 
       test "moves no focus for a text that was not restored", %{conn: conn} do
@@ -550,6 +550,7 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
         view = open(conn, doc)
         reconnect(first, view)
         second = render(view)
+        refute has_element?(view, filled_by_the_script())
 
         # The browser does not redraw a focused field: unless it got a new id,
         # it still holds what it held, next to the new "saved" value.
@@ -943,6 +944,7 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
         view = open(conn, doc)
         # A field showing zero is cleared when it gets focus.
         reconnect(old, view, &%{&1 | doc.field => ""})
+        refute has_element?(view, filled_by_the_script())
 
         assert has_element?(view, changed(doc, a), "not restored")
         assert has_element?(view, changed(doc, a), "3")
@@ -984,6 +986,7 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
 
         view = open(conn, doc)
         reconnect(old, view, &%{&1 | doc.field => ""})
+        refute has_element?(view, filled_by_the_script())
         # Drawing the focused field anew makes the browser send the new one.
         type(view, doc.event, 0, doc.field, "3")
 

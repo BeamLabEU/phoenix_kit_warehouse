@@ -13,6 +13,8 @@ const SOURCE = fs.readFileSync(
   "utf8"
 );
 
+const REFUSED = "data-pkw-refused";
+
 function page() {
   const listeners = {};
   const window = {
@@ -22,70 +24,79 @@ function page() {
 
   const inputs = [];
   const form = {
-    querySelectorAll: () => inputs.filter((i) => i.marked),
+    // The one kind of selector the listener uses: "[data-x]".
+    querySelectorAll: (selector) =>
+      inputs.filter((i) => i.hasAttribute(selector.slice(1, -1))),
   };
 
-  const input = (value, { name = "qty", marked = true } = {}) => {
-    const el = {
-      name,
-      value,
-      marked,
-      form,
-      hasAttribute: (a) => a === "data-pkw-redrawn" && marked,
-    };
+  const input = (value, { name = "qty", attributes = [] } = {}) => {
+    const el = { name, value, form, hasAttribute: (a) => attributes.includes(a) };
     inputs.push(el);
     return el;
   };
+  // A field the server drew anew after refusing what the old one held.
+  const refused = (value, options = {}) =>
+    input(value, { ...options, attributes: [REFUSED] });
 
   const fire = (type, target) => (listeners[type] || []).forEach((fn) => fn({ target }));
   const type = (el, value) => { el.value = value; fire("input", el); };
 
-  return { input, fire, type };
+  return { input, refused, fire, type };
 }
 
-test("what was typed in the old field is carried into the new one", () => {
-  const { input, fire, type } = page();
+test("what was typed after sending is carried into the field drawn after a refusal", () => {
+  const { input, refused, fire, type } = page();
   const old = input("7");
   fire("focus", old);
   type(old, "8");
-  const drawn = input("7");
+  const drawn = refused("7");
   fire("blur", old);
   assert.strictEqual(drawn.value, "8");
 });
 
+test("a field drawn anew for another reason shows what it was drawn with", () => {
+  // A recovery after a reconnect: the typed text is older than the stored number.
+  const { input, fire, type } = page();
+  const old = input("35");
+  fire("focus", old);
+  type(old, "3");
+  const drawn = input("10", { attributes: ["data-pk-zero-clear"] });
+  fire("blur", old);
+  assert.strictEqual(drawn.value, "10");
+});
+
 test("a field the person typed nothing into changes nothing", () => {
-  const { input, fire } = page();
+  const { input, refused, fire } = page();
   const old = input("7");
   fire("focus", old);
-  const drawn = input("9");
+  const drawn = refused("9");
   fire("blur", old);
   assert.strictEqual(drawn.value, "9");
 });
 
-test("a text already sent is not carried over after coming back", () => {
-  const { input, fire, type } = page();
+test("a text already sent is not carried over", () => {
+  const { input, refused, fire, type } = page();
   const old = input("7");
   fire("focus", old);
   type(old, "abc");
   fire("blur", old);
-  fire("focus", old);
-  const drawn = input("7");
+  const drawn = refused("7");
   fire("blur", old);
   assert.strictEqual(drawn.value, "7");
 });
 
 test("other fields, and fields of other pages, are left alone", () => {
-  const { input, fire, type } = page();
+  const { input, refused, fire, type } = page();
 
   const old = input("7");
-  const other = input("1", { name: "index" });
+  const other = refused("1", { name: "index" });
   fire("focus", old);
   type(old, "8");
   fire("blur", old);
   assert.strictEqual(other.value, "1");
 
-  const tag = input("a", { name: "tags[]", marked: false });
-  const second = input("b", { name: "tags[]", marked: false });
+  const tag = input("a", { name: "tags[]" });
+  const second = input("b", { name: "tags[]" });
   fire("focus", tag);
   type(tag, "c");
   fire("blur", tag);

@@ -373,12 +373,14 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
       second = input_id.(lv)
       refute second == first
       assert has_element?(lv, ~s(input[id="#{second}"][value="55"]))
+      refute has_element?(lv, filled_by_the_script())
       assert Decimal.equal?(MinStockSettings.get_min_quantity(item.uuid), Decimal.new("55"))
 
       # The same for a zero cleared by focus.
       recover.(lv, %{"min_quantity" => "", "shown" => "0"})
       third = input_id.(lv)
       refute third in [first, second]
+      refute has_element?(lv, filled_by_the_script())
       assert Decimal.equal?(MinStockSettings.get_min_quantity(item.uuid), Decimal.new("55"))
 
       # A typed number is written and the field is left alone, also over a rebuild
@@ -1248,7 +1250,7 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
       |> render_change(%{"item_uuid" => item.uuid, "min_quantity" => "abc"})
 
       assert_push_event(lv, @refocus, %{id: id})
-      assert has_element?(lv, ~s(input##{id}[name="min_quantity"][data-pkw-redrawn]))
+      assert has_element?(lv, filled_by_the_script() <> ~s(##{id}[name="min_quantity"]))
     end
 
     test "of a warehouse names the select drawn anew", %{conn: conn} do

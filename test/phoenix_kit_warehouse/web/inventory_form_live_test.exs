@@ -709,7 +709,7 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLiveTest do
 
         assert_push_event(lv, "phoenix_kit_warehouse:refocus", %{id: id})
         assert id =~ ~r/-input-0-\d+$/
-        assert has_element?(lv, ~s(input[id="#{id}"][data-pkw-redrawn]))
+        assert has_element?(lv, filled_by_the_script() <> ~s([id="#{id}"]))
       end
     end
 
