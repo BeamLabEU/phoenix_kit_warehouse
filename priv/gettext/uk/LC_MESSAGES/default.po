@@ -1699,6 +1699,11 @@ msgstr "— виберіть постачальника —"
 msgid "All warehouses"
 msgstr "Усі склади"
 
+#: lib/phoenix_kit_warehouse/web/stock_live.ex
+#, elixir-autogen, elixir-format
+msgid "Deleted warehouse"
+msgstr "Видалений склад"
+
 #: lib/phoenix_kit_warehouse/web/transfer_form_live.ex:1032
 #, elixir-autogen, elixir-format
 msgid "Attach a document"

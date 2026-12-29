@@ -1730,6 +1730,11 @@ msgstr "— vali tarnija —"
 msgid "All warehouses"
 msgstr "Kõik laod"
 
+#: lib/phoenix_kit_warehouse/web/stock_live.ex
+#, elixir-autogen, elixir-format
+msgid "Deleted warehouse"
+msgstr "Kustutatud ladu"
+
 #: lib/phoenix_kit_warehouse/web/transfer_form_live.ex:1032
 #, elixir-autogen, elixir-format
 msgid "Attach a document"

@@ -70,6 +70,7 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
   alias PhoenixKitCatalogue.Catalogue
   alias PhoenixKitCatalogue.Schemas.Item
   alias PhoenixKitCatalogue.Web.Components.ProductCard
+  alias PhoenixKitLocations.Locations
   alias PhoenixKitWarehouse.ColumnConfig.Stock, as: StockColumnConfig
   alias PhoenixKitWarehouse.Deficits
   alias PhoenixKitWarehouse.MinStockSettings
@@ -129,6 +130,9 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
       |> assign(:expanded_stock_groups, MapSet.new())
       |> assign(:warehouses, StockLedger.list_warehouses())
       |> assign(:warehouse_scope, warehouse_scope)
+      |> assign_unlisted_scope_name()
+      |> assign(:redraw, nil)
+      |> assign(:min_redraw, %{})
       |> assign(:current_user_uuid, user_uuid)
       |> assign(:admin?, admin?)
       |> assign_closed_product_card()
@@ -239,20 +243,41 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
   # warehouses" option). Persisted per-user, same as set_stock_view above.
   @impl true
   def handle_event("set_warehouse_scope", %{"location_uuid" => v}, socket) do
-    uuid = socket.assigns.current_user_uuid
+    case save_warehouse_scope(socket.assigns.current_user_uuid, v) do
+      :ok ->
+        {:noreply,
+         socket
+         |> assign(:warehouse_scope, normalize_warehouse_scope(v))
+         |> assign_unlisted_scope_name()
+         |> assign_stock_items()
+         |> assign_stock_rows()}
 
-    if is_binary(uuid) do
-      ViewConfigs.merge_view_config(uuid, "warehouse_stock", %{"warehouse_scope" => v})
+      :error ->
+        # The select still shows the refused choice while "shown" does not: the
+        # next reconnect would save it. A new id draws the saved one.
+        {:noreply,
+         socket
+         |> assign(:redraw, System.unique_integer([:positive]))
+         |> put_flash(:error, dgettext("default", "Failed to change warehouse"))}
     end
-
-    socket =
-      socket
-      |> assign(:warehouse_scope, normalize_warehouse_scope(v))
-      |> assign_stock_items()
-      |> assign_stock_rows()
-
-    {:noreply, socket}
   end
+
+  # Form recovery after a reconnect: saved only when the person picked another
+  # warehouse than the old page had rendered in "shown". Without "shown" (a page
+  # opened before it existed) there is nothing to compare with.
+  def handle_event(
+        "recover_warehouse_scope",
+        %{"location_uuid" => v, "shown" => shown} = params,
+        socket
+      )
+      when v != shown,
+      do: handle_event("set_warehouse_scope", params, socket)
+
+  # Nothing to save, but the select may still show the old page's choice:
+  # LiveView does not redraw a focused control, yet updates "shown", so the next
+  # reconnect would save that choice. A new id draws the select anew.
+  def handle_event("recover_warehouse_scope", _params, socket),
+    do: {:noreply, assign(socket, :redraw, System.unique_integer([:positive]))}
 
   # Sets (upserts) the per-item minimum stock threshold (§5) from the
   # inline-editable "Min. quantity" field in the Flat table. Persists
@@ -260,8 +285,11 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
   # both views so the Grouped deficit icon and the Flat badge/highlight/
   # filter stay in sync with the new value right away.
   @impl true
-  def handle_event("set_min_quantity", _params, %{assigns: %{admin?: false}} = socket) do
-    {:noreply, put_flash(socket, :error, dgettext("default", "Not authorized"))}
+  def handle_event("set_min_quantity", params, %{assigns: %{admin?: false}} = socket) do
+    {:noreply,
+     socket
+     |> redraw_min_field(params["item_uuid"])
+     |> put_flash(:error, dgettext("default", "Not authorized"))}
   end
 
   def handle_event(
@@ -274,13 +302,34 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
         {:noreply, socket |> assign_stock_items() |> assign_stock_rows()}
 
       {:error, _changeset} ->
+        # The field still holds the refused number while "shown" does not: the
+        # next reconnect would write it.
         {:noreply,
-         put_flash(
-           socket,
+         socket
+         |> redraw_min_field(item_uuid)
+         |> put_flash(
            :error,
            dgettext("default", "Minimum quantity must be zero or greater")
          )}
     end
+  end
+
+  # Form recovery after a reconnect: the browser sends each row's field again,
+  # with the minimum the old page had rendered in "shown". It is written only
+  # when both are numbers, and different ones. A field nobody typed in holds the
+  # same number, or nothing: a zero is cleared when the field gets focus. A page
+  # opened before "shown" existed sends none, so nothing is written for it.
+  def handle_event(
+        "recover_min_quantity",
+        %{"item_uuid" => item_uuid, "min_quantity" => raw} = params,
+        socket
+      ) do
+    typed = StockLedger.to_decimal_or_nil(raw)
+    shown = StockLedger.to_decimal_or_nil(params["shown"])
+
+    if typed && shown && !Decimal.equal?(typed, shown),
+      do: handle_event("set_min_quantity", params, socket),
+      else: {:noreply, redraw_stale_min_field(socket, item_uuid, shown || typed)}
   end
 
   # Creates a single-line draft supplier order from a deficit row and
@@ -527,6 +576,52 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
     |> Enum.filter(&(&1 && &1.sortable?))
   end
 
+  # After a recovery that wrote nothing: a field that does not hold what the old
+  # page was shown gets a new id. LiveView does not redraw a focused field, yet
+  # updates "shown", so the next reconnect would take the old number for a typed
+  # one. Kept by item, apart from the rows: those are rebuilt after every save.
+  defp redraw_stale_min_field(socket, item_uuid, seen) do
+    if seen && Decimal.equal?(MinStockSettings.get_min_quantity(item_uuid), seen),
+      do: socket,
+      else: redraw_min_field(socket, item_uuid)
+  end
+
+  # A new id draws one row's field anew with the saved minimum; its neighbours
+  # keep what is being typed into them.
+  defp redraw_min_field(socket, item_uuid) do
+    id = System.unique_integer([:positive])
+    update(socket, :min_redraw, &Map.put(&1, item_uuid, id))
+  end
+
+  # The name of a saved warehouse that is no longer among the warehouses, else
+  # nil. Without its own option the select would read "All warehouses" over a
+  # list still filtered by it, and "All" could not be chosen.
+  defp assign_unlisted_scope_name(socket) do
+    %{warehouse_scope: scope, warehouses: warehouses} = socket.assigns
+
+    name =
+      if scope && !Enum.any?(warehouses || [], &(&1.uuid == scope)) do
+        case Locations.get_location(scope) do
+          nil -> dgettext("default", "Deleted warehouse")
+          location -> location.name
+        end
+      end
+
+    assign(socket, :unlisted_scope_name, name)
+  end
+
+  defp save_warehouse_scope(user_uuid, value) when is_binary(user_uuid) do
+    partial = %{"warehouse_scope" => value}
+
+    case ViewConfigs.merge_view_config(user_uuid, "warehouse_stock", partial) do
+      {:ok, _} -> :ok
+      {:error, _} -> :error
+    end
+  end
+
+  # Without a user there is nothing to save the choice under.
+  defp save_warehouse_scope(_user_uuid, _value), do: :ok
+
   # `list_warehouses/0` returns nil when the warehouse LocationType isn't
   # configured yet, or [] when configured but empty — neither is selectable.
   defp warehouse_options?(nil), do: false
@@ -690,8 +785,21 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
           </div>
 
           <%= if warehouse_options?(@warehouses) do %>
-            <form id="stock-warehouse-scope" phx-change="set_warehouse_scope" class="contents">
-              <select name="location_uuid" class="select select-sm">
+            <%!-- Saves the person's preference at once, so recovery after a
+                 reconnect goes to its own event, which saves only a choice
+                 that differs from the "shown" one. --%>
+            <form
+              id="stock-warehouse-scope"
+              phx-change="set_warehouse_scope"
+              phx-auto-recover="recover_warehouse_scope"
+              class="contents"
+            >
+              <input type="hidden" name="shown" value={@warehouse_scope || ""} />
+              <select
+                id={"stock-warehouse-scope-select#{@redraw}"}
+                name="location_uuid"
+                class="select select-sm"
+              >
                 <option value="" selected={@warehouse_scope == nil}>
                   {dgettext("default", "All warehouses")}
                 </option>
@@ -700,6 +808,9 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
                     {warehouse.name}
                   </option>
                 <% end %>
+                <option :if={@unlisted_scope_name} value={@warehouse_scope} selected>
+                  {@unlisted_scope_name}
+                </option>
               </select>
             </form>
           <% end %>
@@ -845,7 +956,7 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
                       class={[cell_class(col, meta), card_openable?(col) && "cursor-pointer"]}
                       {card_click_attrs(col, row)}
                     >
-                      {render_cell(col, row)}
+                      {render_cell(col, Map.put(row, :redraw, @min_redraw[row.item.uuid]))}
                     </.table_default_cell>
                   <% end %>
                   <.table_default_cell class="text-right">
@@ -956,14 +1067,18 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
     assigns = %{entry: entry}
 
     ~H"""
+    <%!-- Saves at once, so recovery after a reconnect goes to its own event,
+         which writes only a value that differs from the "shown" one. --%>
     <form
       id={"stock-min-form-#{@entry.item.uuid}"}
       phx-change="set_min_quantity"
       phx-submit="set_min_quantity"
+      phx-auto-recover="recover_min_quantity"
     >
       <input type="hidden" name="item_uuid" value={@entry.item.uuid} />
+      <input type="hidden" name="shown" value={fmt_qty(@entry.min_quantity)} />
       <.decimal_input
-        id={"stock-min-#{@entry.item.uuid}"}
+        id={"stock-min-#{@entry.item.uuid}#{@entry.redraw}"}
         name="min_quantity"
         value={fmt_qty(@entry.min_quantity)}
         class="input-sm text-right tabular-nums"

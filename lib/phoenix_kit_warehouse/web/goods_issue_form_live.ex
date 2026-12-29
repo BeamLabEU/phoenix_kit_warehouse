@@ -64,6 +64,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
       |> assign(:admin?, admin?)
       |> assign(:issue, nil)
       |> assign(:lines, [])
+      |> assign(:redraw, nil)
       |> assign(:note, "")
       |> assign(:active_tab, :general)
       |> assign(:files_scope_folder_uuid, nil)
@@ -398,7 +399,12 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
             {:noreply, trashed_meanwhile(socket)}
 
           {:error, _changeset} ->
-            {:noreply, put_flash(socket, :error, dgettext("default", "Failed to change reason"))}
+            # The select still shows the refused choice while "shown" does not:
+            # the next reconnect would save it. A new id draws the stored one.
+            {:noreply,
+             socket
+             |> assign(:redraw, System.unique_integer([:positive]))
+             |> put_flash(:error, dgettext("default", "Failed to change reason"))}
         end
 
       _ ->
@@ -406,6 +412,20 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
          put_flash(socket, :error, dgettext("default", "Cannot modify: document is not a draft"))}
     end
   end
+
+  # Form recovery after a reconnect: saved only when the person picked another
+  # reason than the old page had rendered in "shown". Without "shown" (a page
+  # opened before it existed) there is nothing to compare with. The draft and
+  # trash checks are those of `set_reason`.
+  def handle_event("recover_reason", %{"reason" => reason, "shown" => shown} = params, socket)
+      when reason != shown,
+      do: handle_event("set_reason", params, socket)
+
+  # Nothing to save, but the select may still show the old page's choice:
+  # LiveView does not redraw a focused control, yet updates "shown", so the next
+  # reconnect would save that choice. A new id draws the select anew.
+  def handle_event("recover_reason", _params, socket),
+    do: {:noreply, assign(socket, :redraw, System.unique_integer([:positive]))}
 
   # ---------------------------------------------------------------------------
   # Save draft
@@ -959,11 +979,33 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
                   <dt class="text-base-content/60 font-medium">{dgettext("default", "Reason")}</dt>
                   <dd class="mt-0.5">
                     <%= if !@read_only? do %>
-                      <form id="gi-reason-form" phx-change="set_reason" phx-submit="set_reason">
-                        <select id="gi-reason-select" name="reason" class="select select-sm">
+                      <%!-- Saves at once, so recovery after a reconnect goes to
+                           its own event, which saves only a choice that differs
+                           from the "shown" one. --%>
+                      <form
+                        id="gi-reason-form"
+                        phx-change="set_reason"
+                        phx-submit="set_reason"
+                        phx-auto-recover="recover_reason"
+                      >
+                        <input type="hidden" name="shown" value={@issue.reason} />
+                        <select
+                          id={"gi-reason-select#{@redraw}"}
+                          name="reason"
+                          class="select select-sm"
+                        >
                           <%= for {value, label} <- GoodsIssues.reason_options() do %>
                             <option value={value} selected={@issue.reason == value}>{label}</option>
                           <% end %>
+                          <%!-- A stored reason outside the list is shown as it
+                               is, not as the first option. --%>
+                          <option
+                            :if={!List.keymember?(GoodsIssues.reason_options(), @issue.reason, 0)}
+                            value={@issue.reason}
+                            selected
+                          >
+                            {GoodsIssues.reason_label(@issue.reason)}
+                          </option>
                         </select>
                       </form>
                     <% else %>
