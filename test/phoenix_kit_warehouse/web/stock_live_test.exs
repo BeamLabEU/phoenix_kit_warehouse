@@ -1200,4 +1200,93 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
       refute has_element?(lv, "#stock-group-filter")
     end
   end
+
+  describe "a refusal" do
+    @refocus "phoenix_kit_warehouse:refocus"
+
+    defp with_minimum(conn) do
+      cat = create_catalogue!()
+      item = create_item!(cat, "Alpha Widget")
+      {:ok, _} = StockLedger.upsert_quantity(item.uuid, "4")
+      {:ok, _} = MinStockSettings.set_min_quantity(item.uuid, "5")
+
+      {:ok, lv, _html} = live(login(conn, admin()), path())
+      render_click(element(lv, ~s([phx-click="set_stock_view"][phx-value-view="flat"])))
+      add_flat_column(lv, "min_quantity", "item,catalogue,quantity,total_value,min_quantity")
+      {lv, item}
+    end
+
+    # The saved view is one setting of limited length: this leaves no room.
+    defp fill_view_config(user) do
+      {:ok, _} =
+        PhoenixKitWarehouse.ViewConfigs.merge_view_config(user.uuid, "warehouse_stock", %{
+          "filler" => String.duplicate("a", 975)
+        })
+    end
+
+    test "of a view that cannot be saved keeps the one on the screen", %{conn: conn} do
+      user = admin()
+      fill_view_config(user)
+      {:ok, lv, _html} = live(login(conn, user), path())
+
+      html = render_click(element(lv, ~s([phx-click="set_stock_view"][phx-value-view="flat"])))
+
+      assert html =~ "Failed to change view"
+      refute html =~ ~s(phx-click="show_column_modal")
+    end
+
+    test "of a minimum names the field drawn anew, to be focused", %{conn: conn} do
+      {lv, item} = with_minimum(conn)
+
+      lv
+      |> element("#stock-min-form-#{item.uuid}")
+      |> render_change(%{"item_uuid" => item.uuid, "min_quantity" => "abc"})
+
+      assert_push_event(lv, @refocus, %{id: id})
+      assert has_element?(lv, ~s(input##{id}[name="min_quantity"]))
+    end
+
+    test "of a warehouse names the select drawn anew", %{conn: conn} do
+      user = admin()
+      [loc_a] = setup_warehouses!(["Stock Scope A"])
+      fill_view_config(user)
+      {:ok, lv, _html} = live(login(conn, user), path())
+
+      lv
+      |> element("#stock-warehouse-scope")
+      |> render_change(%{"location_uuid" => loc_a.uuid, "shown" => ""})
+
+      assert_push_event(lv, @refocus, %{id: "stock-warehouse-scope-select" <> _ = id})
+      assert has_element?(lv, "select##{id}")
+    end
+
+    test "made while restoring a minimum moves no focus", %{conn: conn} do
+      {lv, item} = with_minimum(conn)
+
+      render_hook(lv, "recover_min_quantity", %{
+        "item_uuid" => item.uuid,
+        "min_quantity" => "abc",
+        "shown" => "5"
+      })
+
+      refute_push_event(lv, @refocus, %{})
+    end
+
+    test "an untouched minimum is compared with the one the page loaded", %{conn: conn} do
+      {lv, item} = with_minimum(conn)
+      field = "input#stock-min-#{item.uuid}"
+      assert has_element?(lv, field)
+
+      # Changed behind the page's back: the page still shows 5.
+      {:ok, _} = MinStockSettings.set_min_quantity(item.uuid, "7")
+
+      render_hook(lv, "recover_min_quantity", %{
+        "item_uuid" => item.uuid,
+        "min_quantity" => "5",
+        "shown" => "5"
+      })
+
+      assert has_element?(lv, field)
+    end
+  end
 end

@@ -166,6 +166,19 @@ defmodule PhoenixKitWarehouse.Web.ReasonExternalRefLiveTest do
       assert saved.() == "sale"
     end
 
+    test "a refused reason names the select drawn anew, to be focused", %{conn: conn} do
+      {:ok, issue} = GoodsIssues.create_goods_issue(%{location_uuid: @location})
+      {:ok, lv, _html} = live(conn, Routes.path("/admin/warehouse/goods-issues/#{issue.uuid}"))
+
+      render_hook(lv, "set_reason", %{"reason" => "gift", "shown" => "production"})
+
+      assert_push_event(lv, "phoenix_kit_warehouse:refocus", %{
+        id: "gi-reason-select" <> _ = id
+      })
+
+      assert has_element?(lv, "select##{id}")
+    end
+
     test "a refused reason is drawn back, so a reconnect does not save it", %{conn: conn} do
       {:ok, issue} = GoodsIssues.create_goods_issue(%{location_uuid: @location})
       {:ok, lv, _html} = live(conn, Routes.path("/admin/warehouse/goods-issues/#{issue.uuid}"))
