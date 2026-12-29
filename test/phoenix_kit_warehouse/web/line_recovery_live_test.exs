@@ -17,6 +17,8 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
   alias PhoenixKitWarehouse.InternalOrders
   alias PhoenixKitWarehouse.StockLedger
   alias PhoenixKitWarehouse.SupplierOrders
+  alias PhoenixKitWarehouse.Test.FakeOrderSources
+  alias PhoenixKitWarehouse.Test.Fixtures
   alias PhoenixKitWarehouse.Transfers
 
   @location "00000000-0000-0000-0000-000000000001"
@@ -511,9 +513,9 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
   test "internal_order: an import that adds to a line moves its loaded number", %{conn: conn} do
     doc = draft(:internal_order, ["3"])
     [a] = doc.items
-    source = PhoenixKitWarehouse.Test.Fixtures.insert_order!()
+    source = Fixtures.insert_order!()
 
-    PhoenixKitWarehouse.Test.FakeOrderSources.put_order(%{
+    FakeOrderSources.put_order(%{
       uuid: source.uuid,
       label: "Source",
       lines: [line(a, "required_quantity", "2")]
