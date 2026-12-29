@@ -11,6 +11,7 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
   alias PhoenixKitWarehouse.StockLedger
   alias PhoenixKitWarehouse.SupplierOrders
   alias PhoenixKitWarehouse.Web.Components.WarehouseBrowser
+  alias PhoenixKitWarehouse.Web.StockLive
 
   defp email, do: "wh-#{System.unique_integer([:positive])}@example.com"
 
@@ -352,7 +353,7 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
       }
 
       {:noreply, socket} =
-        PhoenixKitWarehouse.Web.StockLive.handle_event(
+        StockLive.handle_event(
           "recover_min_quantity",
           %{"item_uuid" => item, "min_quantity" => "3", "shown" => "0"},
           socket
