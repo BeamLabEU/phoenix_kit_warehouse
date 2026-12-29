@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.8.1 - 2026-12-28
+
+### Fixed
+
+- **A files folder that cannot be opened says so in plain words** (#54). All six document forms showed the raw Elixir term (`Could not open files folder: :create_folder_failed`); they now show a translated message (en, et, ru, uk), and the reason goes to the log.
+- **The Files tab no longer spins forever when opening the folder fails** (#54): a raise, an exit or a throw in the folder lookup now ends the loading with a message. A parent folder in a managed library, which crashed that lookup, is an ordinary refusal.
+- **A photo refused by the photo inventory leaves its reason in the log** (#55), with the stocktake and the step (`folder`, `file` or `link`) that refused it. A crash while storing one names the stocktake too, with the kind of the failure and where it happened. These lines, and those of the files folder, carry no values of the document or the upload.
+
+### Changed
+
+- ⚠️ **Core floor raised to 3.14.1** (`>= 3.14.1 and < 4.0.0`, was `>= 3.10.0`), the core this release is built and tested against; a host on an older core keeps 0.8.0. No migration.
+- JSON is read and written with Elixir's own `JSON` module instead of Jason.
+
 ## 0.8.0 - 2026-12-05
 
 ### Fixed
