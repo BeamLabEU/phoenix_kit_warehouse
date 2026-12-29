@@ -323,6 +323,26 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
         assert map_size(held(view)) == 1
       end
 
+      test "names the field drawn anew after a refusal, to be focused", %{conn: conn} do
+        doc = draft(@kind, ["3"])
+        view = open(conn, doc)
+
+        type(view, doc.event, 0, doc.field, "abc")
+
+        assert_push_event(view, "phoenix_kit_warehouse:refocus", %{id: id})
+        assert has_element?(view, ~s(input[id="#{id}"]))
+      end
+
+      test "moves no focus for a text that was not restored", %{conn: conn} do
+        doc = draft(@kind, ["3"])
+        old = conn |> open(doc) |> render()
+
+        view = open(conn, doc)
+        reconnect(old, view, &%{&1 | doc.field => "abc"})
+
+        refute_push_event(view, "phoenix_kit_warehouse:refocus", %{})
+      end
+
       test "does not post on a press made at once after the warning", %{conn: conn} do
         confirm_after(60_000)
         doc = draft(@kind, ["3"])

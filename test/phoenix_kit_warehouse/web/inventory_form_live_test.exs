@@ -694,6 +694,20 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLiveTest do
       assert held(lv) == %{}
     end
 
+    test "a refused field is named to be focused", %{lv: lv} do
+      for {event, field, value} <- [
+            {"set_counted", "counted_quantity", "abc"},
+            {"set_price", "unit_value", "abc"},
+            {"set_sum", "sum", ""}
+          ] do
+        typed(lv, event, field, value)
+
+        assert_push_event(lv, "phoenix_kit_warehouse:refocus", %{id: id})
+        assert id =~ ~r/-input-0-\d+$/
+        assert has_element?(lv, ~s(input[id="#{id}"]))
+      end
+    end
+
     test "a number too large is said so", %{lv: lv, item: item} do
       line = count_line(lv)
 
