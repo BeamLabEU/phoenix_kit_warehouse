@@ -3302,3 +3302,18 @@ msgstr "Your change was not restored. Saved quantity: %{quantity}"
 #, elixir-autogen, elixir-format
 msgid "Some quantities were changed elsewhere or not restored. Check the marked lines."
 msgstr "Some quantities were changed elsewhere or not restored. Check the marked lines."
+
+#: lib/phoenix_kit_warehouse/web/typed_number.ex
+#, elixir-autogen, elixir-format
+msgid "%{item}: enter a number of zero or more. The previous value is kept."
+msgstr "%{item}: enter a number of zero or more. The previous value is kept."
+
+#: lib/phoenix_kit_warehouse/web/inventory_form_live.ex
+#, elixir-autogen, elixir-format
+msgid "%{item}: an empty field is not a count. Enter 0 if there is none."
+msgstr "%{item}: an empty field is not a count. Enter 0 if there is none."
+
+#: lib/phoenix_kit_warehouse/web/stock_live.ex
+#, elixir-autogen, elixir-format
+msgid "Some minimum quantities were not restored after reconnecting. Check them."
+msgstr "Some minimum quantities were not restored after reconnecting. Check them."

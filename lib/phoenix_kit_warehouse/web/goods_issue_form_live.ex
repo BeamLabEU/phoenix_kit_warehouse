@@ -334,18 +334,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
   def handle_event("validate", _params, socket), do: {:noreply, socket}
 
   def handle_event("set_issued_qty", params, socket) do
-    raw = params["issued_quantity"] || "0"
-
-    qty = StockLedger.to_decimal(raw) |> clamp_non_negative()
-
-    lines =
-      LineKeys.update_line(
-        socket.assigns.lines,
-        params["line"],
-        &Map.put(&1, "issued_quantity", qty)
-      )
-
-    {:noreply, LineKeys.put_quantity(socket, lines, params["line"], "issued_quantity")}
+    {:noreply, LineKeys.set_quantity(socket, params, "issued_quantity")}
   end
 
   def handle_event("recover_issued_qty", params, socket) do
@@ -1438,11 +1427,6 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
 
   defp ensure_saved(%PhoenixKitWarehouse.GoodsIssue{} = issue, _attrs) do
     {:ok, issue}
-  end
-
-  defp clamp_non_negative(%Decimal{} = d) do
-    zero = Decimal.new("0")
-    if Decimal.compare(d, zero) == :lt, do: zero, else: d
   end
 
   defp fmt_qty(nil), do: "0"

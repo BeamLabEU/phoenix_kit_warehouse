@@ -564,23 +564,10 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
 
   @impl true
   def handle_event("set_required_qty", params, socket) do
-    raw = params["required_quantity"] || "0"
-
-    # Store the canonical text, never what was typed: a "2,5" or a stray
-    # "abc" would otherwise be persisted into the JSONB line verbatim, and a
-    # negative quantity flows into `GoodsIssues.create_from_internal_order/2`
-    # as `issued_quantity`, where posting it *adds* to stock. Same
-    # normalisation as TransferFormLive's `set_transfer_qty`.
-    qty = raw |> StockLedger.to_decimal() |> clamp_non_negative() |> StockLedger.format_quantity()
-
-    lines =
-      LineKeys.update_line(
-        socket.assigns.lines,
-        params["line"],
-        &Map.put(&1, "required_quantity", qty)
-      )
-
-    {:noreply, LineKeys.put_quantity(socket, lines, params["line"], "required_quantity")}
+    # Kept as canonical text, since the line goes into JSONB; a negative
+    # quantity would make `GoodsIssues.create_from_internal_order/2` add to stock.
+    {:noreply,
+     LineKeys.set_quantity(socket, params, "required_quantity", &StockLedger.format_quantity/1)}
   end
 
   def handle_event("recover_required_qty", params, socket) do
@@ -1562,20 +1549,6 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
 
   defp ensure_saved(%PhoenixKitWarehouse.InternalOrder{} = order, _attrs) do
     {:ok, order}
-  end
-
-  # A posted document's quantity is read straight out of its jsonb line, where
-  # it may still carry the `numeric(_, 6)` padding that a pre-normalisation
-  # write left behind ("5.000000"). The editable branch renders through an
-  # input, which is trimmed on the way in; this read-only branch had no such
-  # step, so the same number read differently depending on whether the document
-  # was posted before or after quantities started being normalised on write —
-  # and on a posted document nobody can edit the value to "fix" the display.
-  # A blank stays an em dash: `format_quantity/1` would turn a missing value
-  # into "0", a claim the document does not make.
-  defp clamp_non_negative(%Decimal{} = d) do
-    zero = Decimal.new("0")
-    if Decimal.compare(d, zero) == :lt, do: zero, else: d
   end
 
   defp fmt_stored_qty(nil), do: "—"

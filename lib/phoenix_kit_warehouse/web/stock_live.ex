@@ -89,6 +89,7 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
   alias PhoenixKit.Users.Auth.Scope
   alias PhoenixKit.Utils.Routes
   alias PhoenixKitWarehouse.Web.ColumnManagement
+  alias PhoenixKitWarehouse.Web.TypedNumber
 
   # Opt out of PhoenixKit's auto admin-chrome layout so this view self-wraps
   # with `LayoutWrapper.app_layout` in render/1. Same pattern as orders/index.ex.
@@ -297,20 +298,16 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
         %{"item_uuid" => item_uuid, "min_quantity" => raw},
         socket
       ) do
-    case MinStockSettings.set_min_quantity(item_uuid, raw) do
-      {:ok, _min_stock} ->
-        {:noreply, socket |> assign_stock_items() |> assign_stock_rows()}
+    case TypedNumber.parse(raw) do
+      :refused ->
+        message = TypedNumber.refused_message(row_name(socket, item_uuid))
+        {:noreply, socket |> redraw_min_field(item_uuid) |> put_flash(:error, message)}
 
-      {:error, _changeset} ->
-        # The field still holds the refused number while "shown" does not: the
-        # next reconnect would write it.
-        {:noreply,
-         socket
-         |> redraw_min_field(item_uuid)
-         |> put_flash(
-           :error,
-           dgettext("default", "Minimum quantity must be zero or greater")
-         )}
+      :empty ->
+        save_min_quantity(socket, item_uuid, Decimal.new(0))
+
+      {:ok, quantity} ->
+        save_min_quantity(socket, item_uuid, quantity)
     end
   end
 
@@ -327,9 +324,22 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
     typed = StockLedger.to_decimal_or_nil(raw)
     shown = StockLedger.to_decimal_or_nil(params["shown"])
 
-    if typed && shown && !Decimal.equal?(typed, shown),
-      do: handle_event("set_min_quantity", params, socket),
-      else: {:noreply, redraw_stale_min_field(socket, item_uuid, shown || typed)}
+    cond do
+      TypedNumber.parse(raw) == :refused ->
+        message =
+          dgettext(
+            "default",
+            "Some minimum quantities were not restored after reconnecting. Check them."
+          )
+
+        {:noreply, socket |> redraw_min_field(item_uuid) |> put_flash(:error, message)}
+
+      typed && shown && !Decimal.equal?(typed, shown) ->
+        handle_event("set_min_quantity", params, socket)
+
+      true ->
+        {:noreply, redraw_stale_min_field(socket, item_uuid, shown || typed)}
+    end
   end
 
   # Creates a single-line draft supplier order from a deficit row and
@@ -584,6 +594,30 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
     if seen && Decimal.equal?(MinStockSettings.get_min_quantity(item_uuid), seen),
       do: socket,
       else: redraw_min_field(socket, item_uuid)
+  end
+
+  defp save_min_quantity(socket, item_uuid, quantity) do
+    case MinStockSettings.set_min_quantity(item_uuid, quantity) do
+      {:ok, _min_stock} ->
+        {:noreply, socket |> assign_stock_items() |> assign_stock_rows()}
+
+      {:error, _changeset} ->
+        # The field still holds the refused number while "shown" does not: the
+        # next reconnect would write it.
+        {:noreply,
+         socket
+         |> redraw_min_field(item_uuid)
+         |> put_flash(
+           :error,
+           dgettext("default", "Minimum quantity must be zero or greater")
+         )}
+    end
+  end
+
+  defp row_name(socket, item_uuid) do
+    Enum.find_value(socket.assigns.stock_rows, "—", fn row ->
+      row.item.uuid == item_uuid && row.display_name
+    end)
   end
 
   # A new id draws one row's field anew with the saved minimum; its neighbours

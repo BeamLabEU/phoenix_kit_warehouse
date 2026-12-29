@@ -499,17 +499,8 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
 
   @impl true
   def handle_event("set_transfer_qty", params, socket) do
-    raw = params["transfer_quantity"] || "0"
-    qty = raw |> StockLedger.to_decimal() |> clamp_non_negative() |> StockLedger.format_quantity()
-
-    lines =
-      LineKeys.update_line(
-        socket.assigns.lines,
-        params["line"],
-        &Map.put(&1, "transfer_quantity", qty)
-      )
-
-    {:noreply, LineKeys.put_quantity(socket, lines, params["line"], "transfer_quantity")}
+    {:noreply,
+     LineKeys.set_quantity(socket, params, "transfer_quantity", &StockLedger.format_quantity/1)}
   end
 
   def handle_event("recover_transfer_qty", params, socket) do
@@ -1479,17 +1470,6 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
       _, acc ->
         acc
     end)
-  end
-
-  # `StockLedger.issue_quantity/3`'s atomic decrement (`WHERE quantity >=
-  # qty`) only guards against too-large a quantity — a negative one makes
-  # the WHERE trivially true and the update *adds* to source stock instead
-  # of subtracting, corrupting the source warehouse's balance while the
-  # transfer still reports as shipped. Clamp client input here, same as
-  # GoodsIssueFormLive/GoodsReceiptFormLive's `clamp_non_negative/1`.
-  defp clamp_non_negative(%Decimal{} = d) do
-    zero = Decimal.new("0")
-    if Decimal.compare(d, zero) == :lt, do: zero, else: d
   end
 
   defp update_location(socket, field, raw_uuid) do
