@@ -3343,3 +3343,8 @@ msgstr "%{item}: порожнє поле не є сумою. Щоб прибра
 #, elixir-autogen, elixir-format
 msgid "%{items}: what was typed was not accepted, the previous value is still there. Check it and press again."
 msgstr "%{items}: введене не прийнято, залишилося попереднє значення. Перевірте й натисніть ще раз."
+
+#: lib/phoenix_kit_warehouse/web/stock_live.ex
+#, elixir-autogen, elixir-format
+msgid "Failed to change view"
+msgstr "Не вдалося змінити вигляд"

@@ -3337,3 +3337,8 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "%{items}: what was typed was not accepted, the previous value is still there. Check it and press again."
 msgstr ""
+
+#: lib/phoenix_kit_warehouse/web/stock_live.ex
+#, elixir-autogen, elixir-format
+msgid "Failed to change view"
+msgstr ""

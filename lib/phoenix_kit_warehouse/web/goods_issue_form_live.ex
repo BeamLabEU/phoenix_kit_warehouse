@@ -38,6 +38,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
   alias PhoenixKitWarehouse.Web.Components.LineOptionsText
   alias PhoenixKitWarehouse.Web.FilesFolderError
   alias PhoenixKitWarehouse.Web.LineKeys
+  alias PhoenixKitWarehouse.Web.Refocus
   alias PhoenixKitWarehouse.Web.{TrashActions, TrashMessages}
   alias PhoenixKitWarehouse.Web.TypedNumber
 
@@ -407,9 +408,12 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
           {:error, _changeset} ->
             # The select still shows the refused choice while "shown" does not:
             # the next reconnect would save it. A new id draws the stored one.
+            redraw = System.unique_integer([:positive])
+
             {:noreply,
              socket
-             |> assign(:redraw, System.unique_integer([:positive]))
+             |> assign(:redraw, redraw)
+             |> Refocus.push(reason_select_id(redraw))
              |> put_flash(:error, dgettext("default", "Failed to change reason"))}
         end
 
@@ -432,6 +436,8 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
   # reconnect would save that choice. A new id draws the select anew.
   def handle_event("recover_reason", _params, socket),
     do: {:noreply, assign(socket, :redraw, System.unique_integer([:positive]))}
+
+  defp reason_select_id(redraw), do: "gi-reason-select#{redraw}"
 
   # ---------------------------------------------------------------------------
   # Save draft
@@ -1009,7 +1015,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
                       >
                         <input type="hidden" name="shown" value={@issue.reason} />
                         <select
-                          id={"gi-reason-select#{@redraw}"}
+                          id={reason_select_id(@redraw)}
                           name="reason"
                           class="select select-sm"
                         >

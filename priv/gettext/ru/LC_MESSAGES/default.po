@@ -3344,3 +3344,8 @@ msgstr "%{item}: пустое поле не считается суммой. Ч�
 #, elixir-autogen, elixir-format
 msgid "%{items}: what was typed was not accepted, the previous value is still there. Check it and press again."
 msgstr "%{items}: введённое не принято, осталось прежнее значение. Проверьте и нажмите ещё раз."
+
+#: lib/phoenix_kit_warehouse/web/stock_live.ex
+#, elixir-autogen, elixir-format
+msgid "Failed to change view"
+msgstr "Не удалось сменить вид"

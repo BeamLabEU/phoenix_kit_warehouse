@@ -33,4 +33,14 @@ window.PhoenixKitWarehouseHooks = window.PhoenixKitWarehouseHooks || {};
       });
     },
   };
+
+  // A control whose value was refused is drawn anew under a new id, and the
+  // keyboard focus is lost with the old one. The server names the new control
+  // (`PhoenixKitWarehouse.Web.Refocus`); LiveView dispatches this once the page
+  // is patched. A control the person has gone to meanwhile keeps the focus.
+  window.addEventListener("phx:phoenix_kit_warehouse:refocus", function (e) {
+    var el = document.getElementById(e.detail.id);
+    var active = document.activeElement;
+    if (el && (!active || active === document.body)) el.focus();
+  });
 })();
