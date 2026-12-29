@@ -224,7 +224,7 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
   id: LiveView does not redraw a focused field, yet updates "saved", so the next
   reconnect would take the old number for a typed one.
   """
-  def recover(socket, %{lines: stored} = doc, %{"line" => key} = params, field, apply) do
+  def recover(socket, %{lines: stored}, %{"line" => key} = params, field, apply) do
     typed = StockLedger.to_decimal_or_nil(params[field])
     saved = StockLedger.to_decimal_or_nil(params["saved"])
     typed_by_person? = typed && saved && !Decimal.equal?(typed, saved)
@@ -233,12 +233,12 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
       TypedNumber.refused?(params[field]) ->
         socket = redraw(socket, key)
 
-        if stored_quantity(doc, field, key),
+        if stored_quantity(socket, key),
           do: {:noreply, socket |> note(key, :emptied) |> hold_line(key)},
           else: {:noreply, socket}
 
       typed_by_person? && !twin?(stored, key) ->
-        changed? = changed_meanwhile?(stored_quantity(doc, field, key), saved, typed, params)
+        changed? = changed_meanwhile?(stored_quantity(socket, key), saved, typed, params)
         {:noreply, socket} = apply.()
         {:noreply, if(changed?, do: note(socket, key, :changed), else: socket)}
 
@@ -252,9 +252,9 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
         {:noreply, socket |> put_flash(:error, message) |> redraw(key)}
 
       true ->
-        socket = redraw_if_changed(socket, doc, key, field, params[field])
+        socket = redraw_if_changed(socket, key, params[field])
 
-        if emptied?(stored_quantity(doc, field, key), typed, saved, params),
+        if emptied?(stored_quantity(socket, key), typed, saved, params),
           do: {:noreply, note(socket, key, :emptied)},
           else: {:noreply, socket}
     end
@@ -263,8 +263,10 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
   # A page with no document, or one opened before its lines had keys.
   def recover(socket, _doc, _params, _field, _apply), do: {:noreply, socket}
 
-  defp stored_quantity(doc, field, key) do
-    case Map.get(quantities(doc, field), key) do
+  # Read once, with the edit buffer (`assign_saved/3`): a reconnect sends every
+  # line's form, and reading all the lines for each would grow with their square.
+  defp stored_quantity(socket, key) do
+    case Map.get(socket.assigns.saved_qty, key) do
       nil -> nil
       quantity -> StockLedger.to_decimal(quantity)
     end
@@ -301,8 +303,8 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
     |> put_flash(:warning, message)
   end
 
-  defp redraw_if_changed(socket, doc, key, field, shown) do
-    current = stored_quantity(doc, field, key)
+  defp redraw_if_changed(socket, key, shown) do
+    current = stored_quantity(socket, key)
 
     if current && Decimal.equal?(current, StockLedger.to_decimal(shown)),
       do: socket,
