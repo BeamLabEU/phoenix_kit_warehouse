@@ -194,7 +194,8 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
       {:ok, _} = StockLedger.upsert_quantity(item.uuid, "4")
       {:ok, _} = MinStockSettings.set_min_quantity(item.uuid, "5")
 
-      {:ok, lv, _html} = live(login(conn, admin()), path())
+      user = admin()
+      {:ok, lv, _html} = live(login(conn, user), path())
       render_click(element(lv, ~s([phx-click="set_stock_view"][phx-value-view="flat"])))
       add_flat_column(lv, "min_quantity", "item,catalogue,quantity,total_value,min_quantity")
 
@@ -214,7 +215,7 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
       end
 
       # During recovery: nothing written, one general message.
-      {:ok, other_tab, _html} = live(login(conn, admin()), path())
+      {:ok, other_tab, _html} = live(login(conn, user), path())
 
       html =
         render_hook(other_tab, "recover_min_quantity", %{

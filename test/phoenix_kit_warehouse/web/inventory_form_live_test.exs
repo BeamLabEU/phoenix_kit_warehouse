@@ -640,12 +640,20 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLiveTest do
       end
     end
 
-    test "re-conducting is held the same way", %{lv: lv, item: item} do
+    test "re-conducting is held the same way", %{lv: lv, item: item, conn: conn} do
+      uuid = :sys.get_state(lv.pid).socket.assigns.doc.uuid
+      # Conducting leaves the page: the conducted document is opened again.
       render_click(lv, "post", %{})
-      typed(lv, "set_counted", "counted_quantity", "abc")
+      {:ok, posted, _html} = live(conn, edit_path(uuid) <> "/items")
 
-      assert render_click(lv, "repost", %{}) =~ "what was typed was not accepted"
+      typed(posted, "set_counted", "counted_quantity", "7")
+      typed(posted, "set_counted", "counted_quantity", "abc")
+
+      assert render_click(posted, "repost", %{}) =~ "what was typed was not accepted"
       assert Decimal.equal?(stock(item), Decimal.new("5"))
+
+      render_click(posted, "repost", %{})
+      assert Decimal.equal?(stock(item), Decimal.new("7"))
     end
 
     test "a removed line no longer holds the button", %{lv: lv} do
