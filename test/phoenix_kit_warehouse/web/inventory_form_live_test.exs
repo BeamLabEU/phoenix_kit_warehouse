@@ -656,6 +656,11 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLiveTest do
       assert Decimal.equal?(stock(item), Decimal.new("7"))
     end
 
+    test "the red message goes once the field has a number", %{lv: lv} do
+      assert typed(lv, "set_counted", "counted_quantity", "abc") =~ "enter a number"
+      refute typed(lv, "set_counted", "counted_quantity", "7") =~ "enter a number"
+    end
+
     test "a refused price and an emptied count hold the button too", %{lv: lv, item: item} do
       for {event, field, value} <- [
             {"set_price", "unit_value", "abc"},
@@ -704,7 +709,7 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLiveTest do
 
         assert_push_event(lv, "phoenix_kit_warehouse:refocus", %{id: id})
         assert id =~ ~r/-input-0-\d+$/
-        assert has_element?(lv, ~s(input[id="#{id}"]))
+        assert has_element?(lv, ~s(input[id="#{id}"][data-pkw-redrawn]))
       end
     end
 

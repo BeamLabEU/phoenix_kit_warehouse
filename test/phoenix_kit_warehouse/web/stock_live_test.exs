@@ -1229,15 +1229,15 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
         })
     end
 
-    test "of a view that cannot be saved keeps the one on the screen", %{conn: conn} do
+    test "of a view that cannot be saved still changes it, and says so", %{conn: conn} do
       user = admin()
       fill_view_config(user)
       {:ok, lv, _html} = live(login(conn, user), path())
 
       html = render_click(element(lv, ~s([phx-click="set_stock_view"][phx-value-view="flat"])))
 
-      assert html =~ "Failed to change view"
-      refute html =~ ~s(phx-click="show_column_modal")
+      assert html =~ "The view is changed, but the choice could not be saved."
+      assert html =~ ~s(phx-click="show_column_modal")
     end
 
     test "of a minimum names the field drawn anew, to be focused", %{conn: conn} do
@@ -1248,7 +1248,7 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
       |> render_change(%{"item_uuid" => item.uuid, "min_quantity" => "abc"})
 
       assert_push_event(lv, @refocus, %{id: id})
-      assert has_element?(lv, ~s(input##{id}[name="min_quantity"]))
+      assert has_element?(lv, ~s(input##{id}[name="min_quantity"][data-pkw-redrawn]))
     end
 
     test "of a warehouse names the select drawn anew", %{conn: conn} do
