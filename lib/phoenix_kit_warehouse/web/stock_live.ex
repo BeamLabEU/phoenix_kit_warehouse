@@ -243,20 +243,23 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
   # warehouses" option). Persisted per-user, same as set_stock_view above.
   @impl true
   def handle_event("set_warehouse_scope", %{"location_uuid" => v}, socket) do
-    uuid = socket.assigns.current_user_uuid
+    case save_warehouse_scope(socket.assigns.current_user_uuid, v) do
+      :ok ->
+        {:noreply,
+         socket
+         |> assign(:warehouse_scope, normalize_warehouse_scope(v))
+         |> assign_unlisted_scope_name()
+         |> assign_stock_items()
+         |> assign_stock_rows()}
 
-    if is_binary(uuid) do
-      ViewConfigs.merge_view_config(uuid, "warehouse_stock", %{"warehouse_scope" => v})
+      :error ->
+        # The select still shows the refused choice while "shown" does not: the
+        # next reconnect would save it. A new id draws the saved one.
+        {:noreply,
+         socket
+         |> assign(:redraw, System.unique_integer([:positive]))
+         |> put_flash(:error, dgettext("default", "Failed to change warehouse"))}
     end
-
-    socket =
-      socket
-      |> assign(:warehouse_scope, normalize_warehouse_scope(v))
-      |> assign_unlisted_scope_name()
-      |> assign_stock_items()
-      |> assign_stock_rows()
-
-    {:noreply, socket}
   end
 
   # Form recovery after a reconnect: saved only when the person picked another
@@ -282,8 +285,11 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
   # both views so the Grouped deficit icon and the Flat badge/highlight/
   # filter stay in sync with the new value right away.
   @impl true
-  def handle_event("set_min_quantity", _params, %{assigns: %{admin?: false}} = socket) do
-    {:noreply, put_flash(socket, :error, dgettext("default", "Not authorized"))}
+  def handle_event("set_min_quantity", params, %{assigns: %{admin?: false}} = socket) do
+    {:noreply,
+     socket
+     |> redraw_min_field(params["item_uuid"])
+     |> put_flash(:error, dgettext("default", "Not authorized"))}
   end
 
   def handle_event(
@@ -296,9 +302,12 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
         {:noreply, socket |> assign_stock_items() |> assign_stock_rows()}
 
       {:error, _changeset} ->
+        # The field still holds the refused number while "shown" does not: the
+        # next reconnect would write it.
         {:noreply,
-         put_flash(
-           socket,
+         socket
+         |> redraw_min_field(item_uuid)
+         |> put_flash(
            :error,
            dgettext("default", "Minimum quantity must be zero or greater")
          )}
@@ -320,7 +329,7 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
 
     if typed && shown && !Decimal.equal?(typed, shown),
       do: handle_event("set_min_quantity", params, socket),
-      else: {:noreply, redraw_min_field(socket, item_uuid, shown || typed)}
+      else: {:noreply, redraw_stale_min_field(socket, item_uuid, shown || typed)}
   end
 
   # Creates a single-line draft supplier order from a deficit row and
@@ -571,13 +580,17 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
   # page was shown gets a new id. LiveView does not redraw a focused field, yet
   # updates "shown", so the next reconnect would take the old number for a typed
   # one. Kept by item, apart from the rows: those are rebuilt after every save.
-  defp redraw_min_field(socket, item_uuid, seen) do
-    if seen && Decimal.equal?(MinStockSettings.get_min_quantity(item_uuid), seen) do
-      socket
-    else
-      id = System.unique_integer([:positive])
-      update(socket, :min_redraw, &Map.put(&1, item_uuid, id))
-    end
+  defp redraw_stale_min_field(socket, item_uuid, seen) do
+    if seen && Decimal.equal?(MinStockSettings.get_min_quantity(item_uuid), seen),
+      do: socket,
+      else: redraw_min_field(socket, item_uuid)
+  end
+
+  # A new id draws one row's field anew with the saved minimum; its neighbours
+  # keep what is being typed into them.
+  defp redraw_min_field(socket, item_uuid) do
+    id = System.unique_integer([:positive])
+    update(socket, :min_redraw, &Map.put(&1, item_uuid, id))
   end
 
   # The name of a saved warehouse that is no longer among the warehouses, else
@@ -596,6 +609,18 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
 
     assign(socket, :unlisted_scope_name, name)
   end
+
+  defp save_warehouse_scope(user_uuid, value) when is_binary(user_uuid) do
+    partial = %{"warehouse_scope" => value}
+
+    case ViewConfigs.merge_view_config(user_uuid, "warehouse_stock", partial) do
+      {:ok, _} -> :ok
+      {:error, _} -> :error
+    end
+  end
+
+  # Without a user there is nothing to save the choice under.
+  defp save_warehouse_scope(_user_uuid, _value), do: :ok
 
   # `list_warehouses/0` returns nil when the warehouse LocationType isn't
   # configured yet, or [] when configured but empty — neither is selectable.
