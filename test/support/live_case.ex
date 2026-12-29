@@ -36,11 +36,24 @@ defmodule PhoenixKitWarehouse.LiveCase do
       import Plug.Conn
       import Phoenix.ConnTest
       import Phoenix.LiveViewTest
-      import PhoenixKitWarehouse.LiveCase, only: [expand_stock_groups: 1]
+
+      import PhoenixKitWarehouse.LiveCase,
+        only: [expand_stock_groups: 1, filled_by_the_script: 0]
     end
   end
 
   import Phoenix.LiveViewTest
+
+  @doc """
+  A selector of the fields the package's script writes a typed text into, read
+  from the script itself. A field a recovery draws anew must not be one: it is
+  drawn to show the stored number.
+  """
+  def filled_by_the_script do
+    bundle = Path.expand("../../priv/static/assets/phoenix_kit_warehouse.js", __DIR__)
+    [_, attribute] = Regex.run(~r/querySelectorAll\("\[(data-[a-z-]+)\]"\)/, File.read!(bundle))
+    "input[#{attribute}]"
+  end
 
   @doc """
   Opens every category section of the Grouped stock sheet (they start

@@ -26,6 +26,7 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
   alias PhoenixKit.Utils.Number
   alias PhoenixKitWarehouse.StockLedger
   alias PhoenixKitWarehouse.Web.Components.LineOptionsText
+  alias PhoenixKitWarehouse.Web.Refocus
 
   import PhoenixKitBilling.Web.Components.CurrencyDisplay, only: [currency_compact: 1]
   import PhoenixKitWeb.Components.Core.DecimalInput, only: [decimal_input: 1]
@@ -350,6 +351,7 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
                                       wrapper_class="inline-block w-24"
                                       phx-debounce="blur"
                                       phx-hook="InvEnterBlur"
+                                      data-pkw-refused={Refocus.refusal(@redraw[{:counted, index}])}
                                     />
                                   </form>
                                 <% else %>
@@ -370,6 +372,7 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
                                         wrapper_class="inline-block w-24"
                                         phx-debounce="blur"
                                         phx-hook="InvEnterBlur"
+                                        data-pkw-refused={Refocus.refusal(@redraw[{:price, index}])}
                                       />
                                     </form>
                                   <% else %>
@@ -391,6 +394,7 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
                                         wrapper_class="inline-block w-24"
                                         phx-debounce="blur"
                                         phx-hook="InvEnterBlur"
+                                        data-pkw-refused={Refocus.refusal(@redraw[{:sum, index}])}
                                       />
                                     </form>
                                   <% else %>
@@ -1100,10 +1104,10 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
   defp blank_to_dash(""), do: "—"
   defp blank_to_dash(value), do: value
 
-  # The DOM id of a count sheet input; it changes when the input is drawn anew.
-  defp count_input_id(field, index, redraw) do
+  @doc "The DOM id of a count sheet input; it changes when the input is drawn anew."
+  def count_input_id(field, index, redraw) do
     case Map.fetch(redraw, {field, index}) do
-      {:ok, n} -> "#{field}-input-#{index}-#{n}"
+      {:ok, kept} -> "#{field}-input-#{index}-#{Refocus.number(kept)}"
       :error -> "#{field}-input-#{index}"
     end
   end

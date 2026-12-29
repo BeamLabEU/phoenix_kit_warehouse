@@ -369,7 +369,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
   def handle_event("validate", _params, socket), do: {:noreply, socket}
 
   def handle_event("set_received_qty", params, socket) do
-    {:noreply, LineKeys.set_quantity(socket, params, "received_quantity")}
+    {:noreply, LineKeys.set_quantity(socket, params, "received_quantity", "gr-rcv")}
   end
 
   def handle_event("recover_received_qty", params, socket) do
@@ -1444,6 +1444,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
                       wrapper_class="inline-block w-24"
                       phx-debounce="blur"
                       phx-hook="InvEnterBlur"
+                      data-pkw-refused={LineKeys.refusal(@redraw, key)}
                       aria-describedby={@notes[key] && "gr-rcv-changed-#{key}"}
                     />
                     <LineKeys.line_note

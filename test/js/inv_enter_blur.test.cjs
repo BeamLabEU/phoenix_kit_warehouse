@@ -13,6 +13,7 @@ const SOURCE = fs.readFileSync(
 );
 
 function hooks(window = {}) {
+  window.addEventListener = () => {};
   vm.runInNewContext(SOURCE, { window });
   return window.PhoenixKitWarehouseHooks;
 }

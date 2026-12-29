@@ -477,7 +477,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
 
   @impl true
   def handle_event("set_ordered_qty", params, socket) do
-    {:noreply, LineKeys.set_quantity(socket, params, "ordered_quantity")}
+    {:noreply, LineKeys.set_quantity(socket, params, "ordered_quantity", "so-qty")}
   end
 
   def handle_event("recover_ordered_qty", params, socket) do
@@ -1447,6 +1447,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
                       wrapper_class="inline-block w-24"
                       phx-debounce="blur"
                       phx-hook="InvEnterBlur"
+                      data-pkw-refused={LineKeys.refusal(@redraw, key)}
                       aria-describedby={@notes[key] && "so-qty-changed-#{key}"}
                     />
                     <LineKeys.line_note

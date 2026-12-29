@@ -3337,3 +3337,8 @@ msgstr "%{item}: tühi väli ei ole summa. Summa eemaldamiseks tühjendage hinna
 #, elixir-autogen, elixir-format
 msgid "%{items}: what was typed was not accepted, the previous value is still there. Check it and press again."
 msgstr "%{items}: sisestatut ei võetud vastu, eelmine väärtus jäi alles. Kontrollige ja vajutage uuesti."
+
+#: lib/phoenix_kit_warehouse/web/stock_live.ex
+#, elixir-autogen, elixir-format
+msgid "The view is changed, but the choice could not be saved."
+msgstr "Vaade vahetati, kuid valikut ei õnnestunud salvestada."

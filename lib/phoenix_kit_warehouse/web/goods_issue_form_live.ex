@@ -38,6 +38,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
   alias PhoenixKitWarehouse.Web.Components.LineOptionsText
   alias PhoenixKitWarehouse.Web.FilesFolderError
   alias PhoenixKitWarehouse.Web.LineKeys
+  alias PhoenixKitWarehouse.Web.Refocus
   alias PhoenixKitWarehouse.Web.{TrashActions, TrashMessages}
   alias PhoenixKitWarehouse.Web.TypedNumber
 
@@ -340,7 +341,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
   def handle_event("validate", _params, socket), do: {:noreply, socket}
 
   def handle_event("set_issued_qty", params, socket) do
-    {:noreply, LineKeys.set_quantity(socket, params, "issued_quantity")}
+    {:noreply, LineKeys.set_quantity(socket, params, "issued_quantity", "gi-iss")}
   end
 
   def handle_event("recover_issued_qty", params, socket) do
@@ -407,9 +408,12 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
           {:error, _changeset} ->
             # The select still shows the refused choice while "shown" does not:
             # the next reconnect would save it. A new id draws the stored one.
+            redraw = System.unique_integer([:positive])
+
             {:noreply,
              socket
-             |> assign(:redraw, System.unique_integer([:positive]))
+             |> assign(:redraw, redraw)
+             |> Refocus.push(reason_select_id(redraw))
              |> put_flash(:error, dgettext("default", "Failed to change reason"))}
         end
 
@@ -1009,7 +1013,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
                       >
                         <input type="hidden" name="shown" value={@issue.reason} />
                         <select
-                          id={"gi-reason-select#{@redraw}"}
+                          id={reason_select_id(@redraw)}
                           name="reason"
                           class="select select-sm"
                         >
@@ -1361,6 +1365,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
                       wrapper_class="inline-block w-24"
                       phx-debounce="blur"
                       phx-hook="InvEnterBlur"
+                      data-pkw-refused={LineKeys.refusal(@redraw, key)}
                       aria-describedby={@notes[key] && "gi-iss-changed-#{key}"}
                     />
                     <LineKeys.line_note
@@ -1434,6 +1439,8 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
   defp ensure_saved(%PhoenixKitWarehouse.GoodsIssue{} = issue, _attrs) do
     {:ok, issue}
   end
+
+  defp reason_select_id(redraw), do: "gi-reason-select#{redraw}"
 
   defp fmt_qty(nil), do: "0"
   defp fmt_qty(%Decimal{} = d), do: StockLedger.format_quantity(d)

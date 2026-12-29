@@ -89,6 +89,7 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
   alias PhoenixKit.Users.Auth.Scope
   alias PhoenixKit.Utils.Routes
   alias PhoenixKitWarehouse.Web.ColumnManagement
+  alias PhoenixKitWarehouse.Web.Refocus
   alias PhoenixKitWarehouse.Web.TypedNumber
 
   # Opt out of PhoenixKit's auto admin-chrome layout so this view self-wraps
@@ -230,13 +231,17 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
   end
 
   def handle_event("set_stock_view", %{"view" => v}, socket) when v in ["grouped", "flat"] do
-    uuid = socket.assigns.current_user_uuid
+    # Shown either way: a store that keeps failing must not hide the other view.
+    socket = assign(socket, :stock_view, v)
 
-    if is_binary(uuid) do
-      ViewConfigs.merge_view_config(uuid, "warehouse_stock", %{"stock_view" => v})
+    case save_choice(socket.assigns.current_user_uuid, %{"stock_view" => v}) do
+      :ok ->
+        {:noreply, socket}
+
+      :error ->
+        message = dgettext("default", "The view is changed, but the choice could not be saved.")
+        {:noreply, put_flash(socket, :error, message)}
     end
-
-    {:noreply, assign(socket, :stock_view, v)}
   end
 
   # Scopes both views (Grouped's :stock_items and Flat's :stock_rows) to one
@@ -244,7 +249,7 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
   # warehouses" option). Persisted per-user, same as set_stock_view above.
   @impl true
   def handle_event("set_warehouse_scope", %{"location_uuid" => v}, socket) do
-    case save_warehouse_scope(socket.assigns.current_user_uuid, v) do
+    case save_choice(socket.assigns.current_user_uuid, %{"warehouse_scope" => v}) do
       :ok ->
         {:noreply,
          socket
@@ -256,9 +261,12 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
       :error ->
         # The select still shows the refused choice while "shown" does not: the
         # next reconnect would save it. A new id draws the saved one.
+        redraw = System.unique_integer([:positive])
+
         {:noreply,
          socket
-         |> assign(:redraw, System.unique_integer([:positive]))
+         |> assign(:redraw, redraw)
+         |> Refocus.push(scope_select_id(redraw))
          |> put_flash(:error, dgettext("default", "Failed to change warehouse"))}
     end
   end
@@ -289,7 +297,7 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
   def handle_event("set_min_quantity", params, %{assigns: %{admin?: false}} = socket) do
     {:noreply,
      socket
-     |> redraw_min_field(params["item_uuid"])
+     |> refuse_min_field(params["item_uuid"])
      |> put_flash(:error, dgettext("default", "Not authorized"))}
   end
 
@@ -307,7 +315,7 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
 
       reason ->
         message = TypedNumber.refused_message(reason, row_name(socket, item_uuid))
-        {:noreply, socket |> redraw_min_field(item_uuid) |> put_flash(:error, message)}
+        {:noreply, socket |> refuse_min_field(item_uuid) |> put_flash(:error, message)}
     end
   end
 
@@ -590,8 +598,15 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
   # page was shown gets a new id. LiveView does not redraw a focused field, yet
   # updates "shown", so the next reconnect would take the old number for a typed
   # one. Kept by item, apart from the rows: those are rebuilt after every save.
+  # Compared with the row the page was drawn from, which the new field would
+  # show: no query for each field a reconnect sends.
   defp redraw_stale_min_field(socket, item_uuid, seen) do
-    if seen && Decimal.equal?(MinStockSettings.get_min_quantity(item_uuid), seen),
+    drawn =
+      Enum.find_value(socket.assigns.stock_rows, fn row ->
+        row.item.uuid == item_uuid && row.min_quantity
+      end)
+
+    if seen && drawn && Decimal.equal?(drawn, seen),
       do: socket,
       else: redraw_min_field(socket, item_uuid)
   end
@@ -602,11 +617,12 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
         {:noreply, socket |> assign_stock_items() |> assign_stock_rows()}
 
       {:error, _changeset} ->
-        # The field still holds the refused number while "shown" does not: the
-        # next reconnect would write it.
+        # The field still holds a number that was not stored, while "shown" holds
+        # the saved one: drawn anew, it shows what is stored and a reconnect has
+        # nothing to send.
         {:noreply,
          socket
-         |> redraw_min_field(item_uuid)
+         |> refuse_min_field(item_uuid)
          |> put_flash(
            :error,
            dgettext("default", "Minimum quantity must be zero or greater")
@@ -619,6 +635,17 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
       row.item.uuid == item_uuid && row.display_name
     end)
   end
+
+  # A refused entry: the field is drawn anew and gets the focus back.
+  defp refuse_min_field(socket, item_uuid) do
+    socket = update(socket, :min_redraw, &Map.put(&1, item_uuid, Refocus.refused()))
+    Refocus.push(socket, min_field_id(item_uuid, socket.assigns.min_redraw[item_uuid]))
+  end
+
+  defp min_field_id(item_uuid, redraw),
+    do: "stock-min-#{item_uuid}#{Refocus.number(redraw)}"
+
+  defp scope_select_id(redraw), do: "stock-warehouse-scope-select#{redraw}"
 
   # A new id draws one row's field anew with the saved minimum; its neighbours
   # keep what is being typed into them.
@@ -644,9 +671,7 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
     assign(socket, :unlisted_scope_name, name)
   end
 
-  defp save_warehouse_scope(user_uuid, value) when is_binary(user_uuid) do
-    partial = %{"warehouse_scope" => value}
-
+  defp save_choice(user_uuid, partial) when is_binary(user_uuid) do
     case ViewConfigs.merge_view_config(user_uuid, "warehouse_stock", partial) do
       {:ok, _} -> :ok
       {:error, _} -> :error
@@ -654,7 +679,7 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
   end
 
   # Without a user there is nothing to save the choice under.
-  defp save_warehouse_scope(_user_uuid, _value), do: :ok
+  defp save_choice(_user_uuid, _partial), do: :ok
 
   # `list_warehouses/0` returns nil when the warehouse LocationType isn't
   # configured yet, or [] when configured but empty — neither is selectable.
@@ -830,7 +855,7 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
             >
               <input type="hidden" name="shown" value={@warehouse_scope || ""} />
               <select
-                id={"stock-warehouse-scope-select#{@redraw}"}
+                id={scope_select_id(@redraw)}
                 name="location_uuid"
                 class="select select-sm"
               >
@@ -1112,13 +1137,14 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
       <input type="hidden" name="item_uuid" value={@entry.item.uuid} />
       <input type="hidden" name="shown" value={fmt_qty(@entry.min_quantity)} />
       <.decimal_input
-        id={"stock-min-#{@entry.item.uuid}#{@entry.redraw}"}
+        id={min_field_id(@entry.item.uuid, @entry.redraw)}
         name="min_quantity"
         value={fmt_qty(@entry.min_quantity)}
         class="input-sm text-right tabular-nums"
         wrapper_class="inline-block w-20"
         phx-debounce="blur"
         phx-hook="InvEnterBlur"
+        data-pkw-refused={Refocus.refusal(@entry.redraw)}
       />
     </form>
     """
