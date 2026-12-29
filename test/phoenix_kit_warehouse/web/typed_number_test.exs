@@ -16,6 +16,11 @@ defmodule PhoenixKitWarehouse.Web.TypedNumberTest do
     end
   end
 
+  test "a million million and more is too large" do
+    assert TypedNumber.parse("1000000000000") == :too_large
+    assert {:ok, _} = TypedNumber.parse("999999999999")
+  end
+
   test "nothing" do
     for text <- [nil, "", "   "], do: assert(TypedNumber.parse(text) == :empty)
   end

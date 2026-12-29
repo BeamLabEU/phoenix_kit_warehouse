@@ -577,11 +577,15 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLiveTest do
     test "a refused or emptied sum keeps the price and shows the sum", %{lv: lv, item: item} do
       line = count_line(lv)
 
-      for {bad, said?} <- [{"abc", true}, {"-5", true}, {"", false}] do
+      for {bad, said} <- [
+            {"abc", "enter a number"},
+            {"-5", "enter a number"},
+            {"", "an empty field is not a sum"}
+          ] do
         before = render(lv)
         html = typed(lv, "set_sum", "sum", bad)
 
-        if said?, do: assert(html =~ "#{item.name}: enter a number", inspect(bad))
+        assert html =~ "#{item.name}: #{said}", inspect(bad)
         assert count_line(lv) == line, inspect(bad)
         assert_redrawn(lv, html, before, "sum", "50")
       end
@@ -593,19 +597,73 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLiveTest do
 
       html = typed(lv, "set_sum", "sum", "80")
 
+      assert html =~ "enter the count first"
       assert_redrawn(lv, html, before, "sum", "0")
     end
 
-    test "posting after a refused count takes the one on the screen", %{lv: lv, item: item} do
+    defp held(lv), do: :sys.get_state(lv.pid).socket.assigns[:unaccepted] || %{}
+
+    defp stock(item),
+      do: Warehouse.get_quantity(item.uuid, Warehouse.default_location_uuid())
+
+    test "the first press after a refused count says so, the second posts",
+         %{lv: lv, item: item} do
       typed(lv, "set_counted", "counted_quantity", "7")
       typed(lv, "set_counted", "counted_quantity", "abc")
 
+      assert render_click(lv, "post", %{}) =~ "#{item.name}: what was typed was not accepted"
+      assert Decimal.equal?(stock(item), Decimal.new("5"))
+
+      render_click(lv, "post", %{})
+      assert Decimal.equal?(stock(item), Decimal.new("7"))
+    end
+
+    test "a value taken into the same field lets the button go", %{lv: lv, item: item} do
+      typed(lv, "set_counted", "counted_quantity", "abc")
+      typed(lv, "set_counted", "counted_quantity", "7")
+
       render_click(lv, "post", %{})
 
-      assert Decimal.equal?(
-               Warehouse.get_quantity(item.uuid, Warehouse.default_location_uuid()),
-               Decimal.new("7")
-             )
+      assert Decimal.equal?(stock(item), Decimal.new("7"))
+    end
+
+    test "a refused price and an emptied count hold the button too", %{lv: lv, item: item} do
+      for {event, field, value} <- [
+            {"set_price", "unit_value", "abc"},
+            {"set_counted", "counted_quantity", ""}
+          ] do
+        typed(lv, event, field, value)
+
+        assert render_click(lv, "post", %{}) =~ "what was typed was not accepted"
+        assert Decimal.equal?(stock(item), Decimal.new("5"))
+        assert held(lv) == %{}
+      end
+    end
+
+    test "re-conducting is held the same way", %{lv: lv, item: item} do
+      render_click(lv, "post", %{})
+      typed(lv, "set_counted", "counted_quantity", "abc")
+
+      assert render_click(lv, "repost", %{}) =~ "what was typed was not accepted"
+      assert Decimal.equal?(stock(item), Decimal.new("5"))
+    end
+
+    test "a removed line no longer holds the button", %{lv: lv} do
+      typed(lv, "set_counted", "counted_quantity", "abc")
+      assert map_size(held(lv)) == 1
+
+      render_click(lv, "remove_line", %{"index" => "0"})
+
+      assert held(lv) == %{}
+    end
+
+    test "a number too large is said so", %{lv: lv, item: item} do
+      line = count_line(lv)
+
+      assert typed(lv, "set_counted", "counted_quantity", "1000000000000") =~
+               "#{item.name}: the number is too large"
+
+      assert count_line(lv) == line
     end
   end
 end

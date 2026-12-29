@@ -47,6 +47,14 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
 
   # What each document's page calls its quantity, and how the test writes and
   # reads the stored one.
+  # The button that posts each document.
+  defp post_event(:internal_order), do: "conduct"
+  defp post_event(:transfer), do: "ship"
+  defp post_event(_kind), do: "post"
+
+  # What was typed and not taken, as the page keeps it.
+  defp held(view), do: :sys.get_state(view.pid).socket.assigns[:unaccepted] || %{}
+
   defp document(:internal_order) do
     %{
       segment: "internal-orders",
@@ -219,17 +227,34 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
     view
   end
 
-  test "posting after a refused quantity takes the one on the screen", %{conn: conn} do
+  test "the first press after a refused quantity says so, the second posts", %{conn: conn} do
     doc = draft(:goods_receipt, ["3"])
     [a] = doc.items
     view = open(conn, doc)
 
     type(view, doc.event, 0, doc.field, "abc")
+
+    assert render_click(view, "post") =~ "Item: what was typed was not accepted"
+    assert doc.get.(doc.record.uuid).status == "draft"
+
     render_click(view, "post")
 
     assert doc.get.(doc.record.uuid).status == "posted"
     assert stored(doc) == [{a, "3"}]
     assert Decimal.equal?(StockLedger.get_quantity(a, @location), Decimal.new("3"))
+  end
+
+  for kind <- ~w(internal_order transfer)a do
+    test "#{kind}: a removed line no longer holds the button", %{conn: conn} do
+      doc = draft(unquote(kind), ["3", "4"])
+      view = open(conn, doc)
+
+      type(view, doc.event, 0, doc.field, "abc")
+      assert map_size(held(view)) == 1
+      render_click(view, "remove_line", click_params(view, "remove_line", 0))
+
+      assert held(view) == %{}
+    end
   end
 
   for kind <- ~w(internal_order transfer goods_issue goods_receipt supplier_order)a do
@@ -261,6 +286,65 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
 
         save(view)
         assert stored(doc) == [{a, "3"}, {b, "4"}]
+      end
+
+      test "holds the posting button once after a refused text, without saving", %{conn: conn} do
+        doc = draft(@kind, ["3"])
+        [a] = doc.items
+        view = open(conn, doc)
+
+        type(view, doc.event, 0, doc.field, "9")
+        type(view, doc.event, 0, doc.field, "abc")
+        html = render_click(view, post_event(@kind))
+
+        assert html =~ "Item: what was typed was not accepted"
+        assert doc.get.(doc.record.uuid).status == "draft"
+        assert stored(doc) == [{a, "3"}]
+        assert held(view) == %{}
+      end
+
+      test "lets the button go once the same field took a value", %{conn: conn} do
+        doc = draft(@kind, ["3"])
+        view = open(conn, doc)
+
+        type(view, doc.event, 0, doc.field, "abc")
+        assert map_size(held(view)) == 1
+        type(view, doc.event, 0, doc.field, "8")
+
+        assert held(view) == %{}
+      end
+
+      test "saves a draft at once after a refused text", %{conn: conn} do
+        doc = draft(@kind, ["3", "4"])
+        [a, b] = doc.items
+        view = open(conn, doc)
+
+        type(view, doc.event, 1, doc.field, "9")
+        type(view, doc.event, 0, doc.field, "abc")
+        save(view)
+
+        assert stored(doc) == [{a, "3"}, {b, "9"}]
+      end
+
+      test "holds the button after a text that was not restored", %{conn: conn} do
+        doc = draft(@kind, ["3"])
+        old = conn |> open(doc) |> render()
+
+        view = open(conn, doc)
+        reconnect(old, view, &%{&1 | doc.field => "abc"})
+
+        assert map_size(held(view)) == 1
+      end
+
+      test "says that a number is too large and keeps the line", %{conn: conn} do
+        doc = draft(@kind, ["3"])
+        [a] = doc.items
+        view = open(conn, doc)
+
+        assert type(view, doc.event, 0, doc.field, "1000000000000") =~ "the number is too large"
+        save(view)
+
+        assert stored(doc) == [{a, "3"}]
       end
 
       test "takes an emptied field for zero", %{conn: conn} do
