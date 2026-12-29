@@ -108,7 +108,8 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
   @doc """
   The warning at a line, inside its quantity form. `note` is `:changed` (another
   quantity was saved elsewhere, over which the person's number now stands),
-  `:emptied` (the field held no number, so nothing was restored) or `nil`. The hidden field carries it over the next reconnect.
+  `:emptied` (the field held no number, so nothing was restored) or `nil`.
+  The hidden field carries it over the next reconnect.
   """
   attr(:id, :string, required: true)
   attr(:note, :atom, default: nil)
