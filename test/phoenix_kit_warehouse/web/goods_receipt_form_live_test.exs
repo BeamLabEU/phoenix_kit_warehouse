@@ -358,16 +358,20 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLiveTest do
       assert render(lv) =~ "0.25"
     end
 
-    test "garbage text is rejected like before (falls back to 0)", %{conn: conn} do
+    test "garbage text is refused and does not stay in the field", %{conn: conn} do
       admin = create_admin_user()
       conn = log_in_admin(conn, admin)
       {receipt, _} = create_draft_with_lines()
 
       {:ok, lv, _html} = live(conn, lines_path(receipt.uuid))
 
+      lines = :sys.get_state(lv.pid).socket.assigns.lines
+
       lv
       |> element("#gr-rcv-form-#{hd(receipt.lines)["item_uuid"]}")
       |> render_change(%{"received_quantity" => "abc"})
+
+      assert :sys.get_state(lv.pid).socket.assigns.lines == lines
 
       # The input's own value, not the whole page: uuids and session tokens on
       # the page are hex/base64 and may contain "abc" by chance.

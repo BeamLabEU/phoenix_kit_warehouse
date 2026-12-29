@@ -39,6 +39,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
   alias PhoenixKitWarehouse.Web.FilesFolderError
   alias PhoenixKitWarehouse.Web.LineKeys
   alias PhoenixKitWarehouse.Web.{TrashActions, TrashMessages}
+  alias PhoenixKitWarehouse.Web.TypedNumber
 
   alias PhoenixKit.Utils.Routes
 
@@ -293,6 +294,11 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
         {:noreply,
          TrashActions.refuse_trashed(socket, :issue, &reload_issue/1, &resume_files_tab/1)}
 
+  # Something typed was not taken: the person is told before anything is posted.
+  def handle_event("post", params, %{assigns: %{unaccepted: unaccepted}} = socket)
+      when map_size(unaccepted) > 0,
+      do: TypedNumber.hold_posting(socket, &handle_event("post", params, &1))
+
   # "Move to trash" of the form's own issue (TrashActions); the uuid is the
   # form's, not the browser's. After the move the form is drawn as trashed.
   def handle_event(event, _params, %{assigns: %{issue: nil}} = socket)
@@ -334,18 +340,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
   def handle_event("validate", _params, socket), do: {:noreply, socket}
 
   def handle_event("set_issued_qty", params, socket) do
-    raw = params["issued_quantity"] || "0"
-
-    qty = StockLedger.to_decimal(raw) |> clamp_non_negative()
-
-    lines =
-      LineKeys.update_line(
-        socket.assigns.lines,
-        params["line"],
-        &Map.put(&1, "issued_quantity", qty)
-      )
-
-    {:noreply, LineKeys.put_quantity(socket, lines, params["line"], "issued_quantity")}
+    {:noreply, LineKeys.set_quantity(socket, params, "issued_quantity")}
   end
 
   def handle_event("recover_issued_qty", params, socket) do
@@ -1438,11 +1433,6 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
 
   defp ensure_saved(%PhoenixKitWarehouse.GoodsIssue{} = issue, _attrs) do
     {:ok, issue}
-  end
-
-  defp clamp_non_negative(%Decimal{} = d) do
-    zero = Decimal.new("0")
-    if Decimal.compare(d, zero) == :lt, do: zero, else: d
   end
 
   defp fmt_qty(nil), do: "0"

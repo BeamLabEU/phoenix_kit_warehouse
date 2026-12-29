@@ -17,6 +17,7 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
 
   alias PhoenixKitWarehouse.LineOptions
   alias PhoenixKitWarehouse.StockLedger
+  alias PhoenixKitWarehouse.Web.TypedNumber
 
   @doc """
   `[{line, key}]` in the lines' order.
@@ -76,6 +77,53 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
   def assign_saved(socket, doc, field) do
     assign(socket, saved_qty: quantities(doc, field), qty_notes: %{})
   end
+
+  @doc """
+  A quantity event: `params` name the line and carry what its field holds under
+  `field`. An empty field is zero. A text that is no quantity leaves the line as
+  it is, is said to be refused, and the field is drawn anew with the number the
+  line has. `store` turns the number into what the document's lines keep.
+  """
+  def set_quantity(socket, params, field, store \\ & &1) do
+    key = params["line"]
+
+    case TypedNumber.parse(params[field]) do
+      :empty -> put_number(socket, key, field, store.(Decimal.new(0)))
+      {:ok, number} -> put_number(socket, key, field, store.(number))
+      reason -> refuse(socket, key, reason)
+    end
+  end
+
+  defp put_number(socket, key, field, number) do
+    lines = update_line(socket.assigns.lines, key, &Map.put(&1, field, number))
+    socket |> TypedNumber.release({key, :quantity}) |> put_quantity(lines, key, field)
+  end
+
+  defp refuse(socket, key, reason) do
+    case line_at(socket, key) do
+      nil ->
+        socket
+
+      line ->
+        message = TypedNumber.refused_message(reason, item_name(socket, line))
+        socket |> redraw(key) |> hold_line(key) |> put_flash(:error, message)
+    end
+  end
+
+  # Holds the posting button for the line `key` names, if the page has it.
+  defp hold_line(socket, key) do
+    case line_at(socket, key) do
+      nil -> socket
+      line -> TypedNumber.hold(socket, {key, :quantity}, item_name(socket, line))
+    end
+  end
+
+  defp line_at(socket, key) do
+    Enum.find_value(keyed(socket.assigns.lines), fn {line, k} -> k == key && line end)
+  end
+
+  defp item_name(socket, line),
+    do: Map.get(socket.assigns[:names] || %{}, line["item_uuid"]) || line["name"] || "—"
 
   @doc """
   Puts `lines` into the edit buffer after a quantity event for the line `key`.
@@ -152,9 +200,9 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
   into the edit buffer, the way the form's own event does, and the line says so
   when the stored quantity is by now a third one. Anything else is left alone,
   so an old quantity does not return over a newer one; a field with no number
-  where the stored one is not zero is said so at its line. Two lines of one item
-  and options cannot be told apart, so nothing is restored to them, and the page
-  says so.
+  where the stored one is not zero is said so at its line. So is a text that is
+  no quantity, whatever is stored. Two lines of one item and options cannot be
+  told apart, so nothing is restored to them, and the page says so.
 
   A field that may now show something other than the stored quantity gets a new
   id: LiveView does not redraw a focused field, yet updates "saved", so the next
@@ -166,6 +214,13 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
     typed_by_person? = typed && saved && !Decimal.equal?(typed, saved)
 
     cond do
+      TypedNumber.refused?(params[field]) ->
+        socket = redraw(socket, key)
+
+        if stored_quantity(doc, field, key),
+          do: {:noreply, socket |> note(key, :emptied) |> hold_line(key)},
+          else: {:noreply, socket}
+
       typed_by_person? && !twin?(stored, key) ->
         changed? = changed_meanwhile?(stored_quantity(doc, field, key), saved, typed, params)
         {:noreply, socket} = apply.()

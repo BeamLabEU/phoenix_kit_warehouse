@@ -3308,3 +3308,38 @@ msgstr "Вашу правку не відновлено. Збережена кі
 #, elixir-autogen, elixir-format
 msgid "Some quantities were changed elsewhere or not restored. Check the marked lines."
 msgstr "Частину кількостей змінено в іншому місці або не відновлено. Перевірте позначені рядки."
+
+#: lib/phoenix_kit_warehouse/web/typed_number.ex
+#, elixir-autogen, elixir-format
+msgid "%{item}: enter a number of zero or more. The previous value is kept."
+msgstr "%{item}: введіть число, не менше за нуль. Залишилося попереднє значення."
+
+#: lib/phoenix_kit_warehouse/web/inventory_form_live.ex
+#, elixir-autogen, elixir-format
+msgid "%{item}: an empty field is not a count. Enter 0 if there is none."
+msgstr "%{item}: порожнє поле не є підрахунком. Якщо нічого немає, введіть 0."
+
+#: lib/phoenix_kit_warehouse/web/stock_live.ex
+#, elixir-autogen, elixir-format
+msgid "Some minimum quantities were not restored after reconnecting. Check them."
+msgstr "Частину мінімальних кількостей не відновлено після перепідключення. Перевірте їх."
+
+#: lib/phoenix_kit_warehouse/web/typed_number.ex
+#, elixir-autogen, elixir-format
+msgid "%{item}: the number is too large. The previous value is kept."
+msgstr "%{item}: число завелике. Залишилося попереднє значення."
+
+#: lib/phoenix_kit_warehouse/web/inventory_form_live.ex
+#, elixir-autogen, elixir-format
+msgid "%{item}: enter the count first, then the sum."
+msgstr "%{item}: спочатку введіть кількість, потім суму."
+
+#: lib/phoenix_kit_warehouse/web/inventory_form_live.ex
+#, elixir-autogen, elixir-format
+msgid "%{item}: an empty field is not a sum. To drop the value, empty the price field."
+msgstr "%{item}: порожнє поле не є сумою. Щоб прибрати суму, очистіть поле ціни."
+
+#: lib/phoenix_kit_warehouse/web/typed_number.ex
+#, elixir-autogen, elixir-format
+msgid "%{items}: what was typed was not accepted, the previous value is still there. Check it and press again."
+msgstr "%{items}: введене не прийнято, залишилося попереднє значення. Перевірте й натисніть ще раз."

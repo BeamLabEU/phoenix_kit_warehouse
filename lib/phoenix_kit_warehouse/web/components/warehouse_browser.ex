@@ -213,6 +213,10 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
   attr(:locale, :string, required: true)
   attr(:editable, :boolean, default: true)
 
+  # `{field, index} => n` for an input to be drawn anew: LiveView does not
+  # redraw a focused one.
+  attr(:redraw, :map, default: %{})
+
   def count_sheet(assigns) do
     ~H"""
     <div>
@@ -338,7 +342,7 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
                                   <form phx-change="set_counted" phx-submit="set_counted">
                                     <input type="hidden" name="index" value={index} />
                                     <.decimal_input
-                                      id={"counted-input-#{index}"}
+                                      id={count_input_id(:counted, index, @redraw)}
                                       name="counted_quantity"
                                       value={format_input_decimal(counted)}
                                       placeholder="0"
@@ -358,7 +362,7 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
                                     <form phx-change="set_price" phx-submit="set_price">
                                       <input type="hidden" name="index" value={index} />
                                       <.decimal_input
-                                        id={"price-input-#{index}"}
+                                        id={count_input_id(:price, index, @redraw)}
                                         name="unit_value"
                                         value={format_input_decimal(unit_value)}
                                         placeholder="—"
@@ -379,7 +383,7 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
                                     <form phx-change="set_sum" phx-submit="set_sum">
                                       <input type="hidden" name="index" value={index} />
                                       <.decimal_input
-                                        id={"sum-input-#{index}"}
+                                        id={count_input_id(:sum, index, @redraw)}
                                         name="sum"
                                         value={format_input_decimal(line_sum(counted, unit_value))}
                                         placeholder="—"
@@ -1095,6 +1099,14 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
   # fire and the placeholder never appeared.
   defp blank_to_dash(""), do: "—"
   defp blank_to_dash(value), do: value
+
+  # The DOM id of a count sheet input; it changes when the input is drawn anew.
+  defp count_input_id(field, index, redraw) do
+    case Map.fetch(redraw, {field, index}) do
+      {:ok, n} -> "#{field}-input-#{index}-#{n}"
+      :error -> "#{field}-input-#{index}"
+    end
+  end
 
   defp format_input_decimal(nil), do: ""
   defp format_input_decimal(""), do: ""

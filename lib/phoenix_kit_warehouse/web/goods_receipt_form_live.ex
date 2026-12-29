@@ -38,6 +38,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
   alias PhoenixKitWarehouse.Web.FilesFolderError
   alias PhoenixKitWarehouse.Web.LineKeys
   alias PhoenixKitWarehouse.Web.{TrashActions, TrashMessages}
+  alias PhoenixKitWarehouse.Web.TypedNumber
 
   alias PhoenixKit.Utils.Routes
   alias PhoenixKitCatalogue.Catalogue
@@ -319,6 +320,11 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
         {:noreply,
          TrashActions.refuse_trashed(socket, :receipt, &reload_receipt/1, &resume_files_tab/1)}
 
+  # Something typed was not taken: the person is told before anything is posted.
+  def handle_event("post", params, %{assigns: %{unaccepted: unaccepted}} = socket)
+      when map_size(unaccepted) > 0,
+      do: TypedNumber.hold_posting(socket, &handle_event("post", params, &1))
+
   # "Move to trash" of the form's own receipt (TrashActions); the uuid is the
   # form's, not the browser's. After the move the form is drawn as trashed.
   def handle_event(event, _params, %{assigns: %{receipt: nil}} = socket)
@@ -363,18 +369,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
   def handle_event("validate", _params, socket), do: {:noreply, socket}
 
   def handle_event("set_received_qty", params, socket) do
-    raw = params["received_quantity"] || "0"
-
-    qty = StockLedger.to_decimal(raw) |> clamp_non_negative()
-
-    lines =
-      LineKeys.update_line(
-        socket.assigns.lines,
-        params["line"],
-        &Map.put(&1, "received_quantity", qty)
-      )
-
-    {:noreply, LineKeys.put_quantity(socket, lines, params["line"], "received_quantity")}
+    {:noreply, LineKeys.set_quantity(socket, params, "received_quantity")}
   end
 
   def handle_event("recover_received_qty", params, socket) do
@@ -405,6 +400,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
          |> assign(:receipt, updated_receipt)
          |> assign(:lines, lines)
          |> LineKeys.assign_saved(updated_receipt, "received_quantity")
+         |> TypedNumber.release_all()
          |> put_flash(:info, dgettext("default", "All quantities set to ordered"))}
 
       {:error, :deleted} ->
@@ -1584,11 +1580,6 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
 
   defp ensure_saved(%PhoenixKitWarehouse.GoodsReceipt{} = receipt, _attrs) do
     {:ok, receipt}
-  end
-
-  defp clamp_non_negative(%Decimal{} = d) do
-    zero = Decimal.new("0")
-    if Decimal.compare(d, zero) == :lt, do: zero, else: d
   end
 
   defp fmt_qty(nil), do: "0"

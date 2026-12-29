@@ -444,7 +444,7 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLiveTest do
       assert line["required_quantity"] == "2.5"
     end
 
-    test "set_required_qty clamps a negative and zeroes garbage", %{conn: conn} do
+    test "set_required_qty keeps the number on a negative or garbage", %{conn: conn} do
       admin = create_admin_user()
       conn = log_in_admin(conn, admin)
       order = create_draft()
@@ -460,11 +460,11 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLiveTest do
 
       render_change(form, %{"required_quantity" => "-3"})
       [line] = :sys.get_state(lv.pid).socket.assigns.lines
-      assert line["required_quantity"] == "0"
+      assert line["required_quantity"] == "4"
 
       render_change(form, %{"required_quantity" => "abc"})
       [line] = :sys.get_state(lv.pid).socket.assigns.lines
-      assert line["required_quantity"] == "0"
+      assert line["required_quantity"] == "4"
     end
 
     test "set_required_qty accepts a dot value unrounded", %{conn: conn} do

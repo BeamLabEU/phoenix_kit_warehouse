@@ -3302,3 +3302,38 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Some quantities were changed elsewhere or not restored. Check the marked lines."
 msgstr ""
+
+#: lib/phoenix_kit_warehouse/web/typed_number.ex
+#, elixir-autogen, elixir-format
+msgid "%{item}: enter a number of zero or more. The previous value is kept."
+msgstr ""
+
+#: lib/phoenix_kit_warehouse/web/inventory_form_live.ex
+#, elixir-autogen, elixir-format
+msgid "%{item}: an empty field is not a count. Enter 0 if there is none."
+msgstr ""
+
+#: lib/phoenix_kit_warehouse/web/stock_live.ex
+#, elixir-autogen, elixir-format
+msgid "Some minimum quantities were not restored after reconnecting. Check them."
+msgstr ""
+
+#: lib/phoenix_kit_warehouse/web/typed_number.ex
+#, elixir-autogen, elixir-format
+msgid "%{item}: the number is too large. The previous value is kept."
+msgstr ""
+
+#: lib/phoenix_kit_warehouse/web/inventory_form_live.ex
+#, elixir-autogen, elixir-format
+msgid "%{item}: enter the count first, then the sum."
+msgstr ""
+
+#: lib/phoenix_kit_warehouse/web/inventory_form_live.ex
+#, elixir-autogen, elixir-format
+msgid "%{item}: an empty field is not a sum. To drop the value, empty the price field."
+msgstr ""
+
+#: lib/phoenix_kit_warehouse/web/typed_number.ex
+#, elixir-autogen, elixir-format
+msgid "%{items}: what was typed was not accepted, the previous value is still there. Check it and press again."
+msgstr ""

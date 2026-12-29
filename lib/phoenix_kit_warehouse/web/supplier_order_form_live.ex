@@ -48,6 +48,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
   alias PhoenixKitWarehouse.Web.LineKeys
   alias PhoenixKitWarehouse.Web.TrashActions
   alias PhoenixKitWarehouse.Web.TrashMessages
+  alias PhoenixKitWarehouse.Web.TypedNumber
 
   alias PhoenixKit.Utils.Routes
   alias PhoenixKitCatalogue.Catalogue
@@ -372,6 +373,11 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
         {:noreply,
          TrashActions.refuse_trashed(socket, :order, &reload_order/1, &resume_files_tab/1)}
 
+  # Something typed was not taken: the person is told before anything is posted.
+  def handle_event("post", params, %{assigns: %{unaccepted: unaccepted}} = socket)
+      when map_size(unaccepted) > 0,
+      do: TypedNumber.hold_posting(socket, &handle_event("post", params, &1))
+
   # A form without a version never read its buffer from the draft: it does not
   # write unchecked, it reads the draft again, as on a stale write.
   def handle_event(event, _params, %{assigns: %{order: %{uuid: _}, draft_version: nil}} = socket)
@@ -471,18 +477,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
 
   @impl true
   def handle_event("set_ordered_qty", params, socket) do
-    raw = params["ordered_quantity"] || "0"
-
-    qty = StockLedger.to_decimal(raw) |> clamp_non_negative()
-
-    lines =
-      LineKeys.update_line(
-        socket.assigns.lines,
-        params["line"],
-        &Map.put(&1, "ordered_quantity", qty)
-      )
-
-    {:noreply, LineKeys.put_quantity(socket, lines, params["line"], "ordered_quantity")}
+    {:noreply, LineKeys.set_quantity(socket, params, "ordered_quantity")}
   end
 
   def handle_event("recover_ordered_qty", params, socket) do
@@ -517,6 +512,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
          |> assign_written(updated_order)
          |> LineKeys.assign_saved(updated_order, "ordered_quantity")
          |> assign(:lines, lines)
+         |> TypedNumber.release_all()
          |> put_flash(:info, dgettext("default", "10% reserve applied"))}
 
       {:error, :deleted} ->
@@ -1517,11 +1513,6 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
   defp post_failed(socket, _reason),
     do:
       {:noreply, put_flash(socket, :error, dgettext("default", "Failed to post supplier order"))}
-
-  defp clamp_non_negative(%Decimal{} = d) do
-    zero = Decimal.new("0")
-    if Decimal.compare(d, zero) == :lt, do: zero, else: d
-  end
 
   defp fmt_qty(nil), do: "—"
   defp fmt_qty(%Decimal{} = d), do: StockLedger.format_quantity(d)

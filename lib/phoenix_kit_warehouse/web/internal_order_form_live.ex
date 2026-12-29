@@ -54,6 +54,7 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
   alias PhoenixKitWarehouse.Web.SupplierOrderPreview, as: Preview
   alias PhoenixKitWarehouse.Web.TrashActions
   alias PhoenixKitWarehouse.Web.TrashMessages
+  alias PhoenixKitWarehouse.Web.TypedNumber
 
   # Events that change the document, its links or what is made from it. A
   # document in the trash answers none of them; the buttons are hidden, this
@@ -266,6 +267,11 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
          socket
          |> assign(:preview, nil)
          |> TrashActions.refuse_trashed(:order, &reload_order/1, &resume_files_tab/1)}
+
+  # Something typed was not taken: the person is told before anything is posted.
+  def handle_event("conduct", params, %{assigns: %{unaccepted: unaccepted}} = socket)
+      when map_size(unaccepted) > 0,
+      do: TypedNumber.hold_posting(socket, &handle_event("conduct", params, &1))
 
   # "Move to trash" of the form's own document (TrashActions); the uuid is the
   # form's, not the browser's. After the move the form is drawn as trashed.
@@ -559,28 +565,16 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
   @impl true
   def handle_event("remove_line", params, socket) do
     lines = LineKeys.delete_line(socket.assigns.lines, params["line"])
+    socket = TypedNumber.release_line(socket, params["line"])
     {:noreply, socket |> assign(:lines, lines) |> LineKeys.clear_note(params["line"])}
   end
 
   @impl true
   def handle_event("set_required_qty", params, socket) do
-    raw = params["required_quantity"] || "0"
-
-    # Store the canonical text, never what was typed: a "2,5" or a stray
-    # "abc" would otherwise be persisted into the JSONB line verbatim, and a
-    # negative quantity flows into `GoodsIssues.create_from_internal_order/2`
-    # as `issued_quantity`, where posting it *adds* to stock. Same
-    # normalisation as TransferFormLive's `set_transfer_qty`.
-    qty = raw |> StockLedger.to_decimal() |> clamp_non_negative() |> StockLedger.format_quantity()
-
-    lines =
-      LineKeys.update_line(
-        socket.assigns.lines,
-        params["line"],
-        &Map.put(&1, "required_quantity", qty)
-      )
-
-    {:noreply, LineKeys.put_quantity(socket, lines, params["line"], "required_quantity")}
+    # Kept as canonical text, since the line goes into JSONB; a negative
+    # quantity would make `GoodsIssues.create_from_internal_order/2` add to stock.
+    {:noreply,
+     LineKeys.set_quantity(socket, params, "required_quantity", &StockLedger.format_quantity/1)}
   end
 
   def handle_event("recover_required_qty", params, socket) do
@@ -1573,11 +1567,6 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
   # and on a posted document nobody can edit the value to "fix" the display.
   # A blank stays an em dash: `format_quantity/1` would turn a missing value
   # into "0", a claim the document does not make.
-  defp clamp_non_negative(%Decimal{} = d) do
-    zero = Decimal.new("0")
-    if Decimal.compare(d, zero) == :lt, do: zero, else: d
-  end
-
   defp fmt_stored_qty(nil), do: "—"
   defp fmt_stored_qty(""), do: "—"
   defp fmt_stored_qty(value), do: StockLedger.format_quantity(value)

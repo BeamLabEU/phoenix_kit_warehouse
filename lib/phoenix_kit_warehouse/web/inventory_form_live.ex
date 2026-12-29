@@ -36,11 +36,13 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLive do
   alias PhoenixKitWarehouse.Inventories
   alias PhoenixKitWarehouse.InventoryAI
   alias PhoenixKitWarehouse.InventoryAI.Lines
+  alias PhoenixKitWarehouse.LineOptions
   alias PhoenixKitWarehouse.StockLedger
   alias PhoenixKitWarehouse.StorageFolders
   alias PhoenixKitWarehouse.Web.Components.{CommentsPanel, TrashAction, WarehouseBrowser}
   alias PhoenixKitWarehouse.Web.FilesFolderError
   alias PhoenixKitWarehouse.Web.{InventoryAIPanel, ItemSelectorScope, TrashActions, TrashMessages}
+  alias PhoenixKitWarehouse.Web.TypedNumber
 
   alias PhoenixKit.Users.Auth
   alias PhoenixKit.Utils.Routes
@@ -86,6 +88,7 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLive do
       |> assign(:track_value, false)
       |> assign(:note, "")
       |> assign(:names, %{})
+      |> assign(:count_redraw, %{})
       |> assign(:active_tab, :general)
       |> assign(:files_scope_folder_uuid, nil)
       |> assign(:files_folder_loading, false)
@@ -388,6 +391,11 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLive do
       when event in @trash_blocked,
       do: {:noreply, refuse_trashed(socket)}
 
+  # Something typed was not taken: the person is told before anything is posted.
+  def handle_event(event, params, %{assigns: %{unaccepted: unaccepted}} = socket)
+      when event in ~w(post repost) and map_size(unaccepted) > 0,
+      do: TypedNumber.hold_posting(socket, &handle_event(event, params, &1))
+
   # "Move to trash" of the form's own stocktake (TrashActions); the uuid is
   # the form's, not the browser's. After the move the form is drawn as trashed.
   def handle_event(event, _params, %{assigns: %{doc: nil}} = socket)
@@ -462,6 +470,7 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLive do
 
   @impl true
   def handle_event("remove_line", %{"index" => index_str}, socket) do
+    socket = TypedNumber.release_line(socket, line_ref(socket, String.to_integer(index_str)))
     index = String.to_integer(index_str)
     lines = List.delete_at(socket.assigns.lines, index)
 
@@ -471,87 +480,83 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLive do
   @impl true
   def handle_event("set_counted", params, socket) do
     index = String.to_integer(params["index"])
-    raw = params["counted_quantity"] || "0"
 
-    qty =
-      raw
-      |> StockLedger.to_decimal()
-      |> clamp_non_negative()
+    case TypedNumber.parse(params["counted_quantity"]) do
+      {:ok, qty} ->
+        {:noreply, socket |> release_count_field(:counted, index) |> count_line(index, qty)}
 
-    # A number typed by a person is their count (spec §10.4): `manual`, the
-    # base of the line, the parts of the photo runs kept as history only.
-    lines =
-      socket.assigns.lines
-      |> List.update_at(index, fn line ->
-        unit_value = StockLedger.to_decimal_or_nil(line["unit_value"])
+      # A line has no "not counted" state - posting reads a missing count as
+      # zero - so an emptied field keeps the count it had.
+      :empty ->
+        message =
+          &dgettext(
+            "default",
+            "%{item}: an empty field is not a count. Enter 0 if there is none.",
+            item: &1
+          )
 
-        sum =
-          if unit_value,
-            do: Decimal.mult(qty, unit_value) |> Decimal.round(2),
-            else: nil
+        {:noreply, refuse_count_field(socket, :counted, index, message)}
 
-        line
-        |> Lines.manual_edit(qty)
-        |> Map.put("_sum", sum)
-      end)
-
-    {:noreply, assign(socket, :lines, lines)}
+      reason ->
+        message = &TypedNumber.refused_message(reason, &1)
+        {:noreply, refuse_count_field(socket, :counted, index, message)}
+    end
   end
 
   @impl true
   def handle_event("set_price", params, socket) do
     index = String.to_integer(params["index"])
-    raw = params["unit_value"] || ""
 
-    unit_value = StockLedger.to_decimal_or_nil(raw)
+    case TypedNumber.parse(params["unit_value"]) do
+      {:ok, unit_value} ->
+        {:noreply, socket |> release_count_field(:price, index) |> price_line(index, unit_value)}
 
-    lines =
-      socket.assigns.lines
-      |> List.update_at(index, fn line ->
-        qty = StockLedger.to_decimal(line["counted_quantity"])
+      :empty ->
+        {:noreply, socket |> release_count_field(:price, index) |> price_line(index, nil)}
 
-        sum =
-          if unit_value,
-            do: Decimal.mult(qty, unit_value) |> Decimal.round(2),
-            else: nil
-
-        line
-        |> Map.put("unit_value", unit_value)
-        |> Map.put("_sum", sum)
-      end)
-
-    {:noreply, assign(socket, :lines, lines)}
+      reason ->
+        message = &TypedNumber.refused_message(reason, &1)
+        {:noreply, refuse_count_field(socket, :price, index, message)}
+    end
   end
 
   @impl true
   def handle_event("set_sum", params, socket) do
     index = String.to_integer(params["index"])
-    raw = params["sum"] || "0"
+    line = Enum.at(socket.assigns.lines, index)
+    counted = StockLedger.to_decimal(line && line["counted_quantity"])
 
-    sum = StockLedger.to_decimal_or_nil(raw)
+    case TypedNumber.parse(params["sum"]) do
+      {:ok, sum} ->
+        if Decimal.compare(counted, Decimal.new(0)) == :gt do
+          unit_value = Decimal.div(sum, counted) |> Decimal.round(2)
 
-    lines =
-      socket.assigns.lines
-      |> List.update_at(index, fn line ->
-        qty = StockLedger.to_decimal(line["counted_quantity"])
-        zero = Decimal.new("0")
+          lines =
+            List.update_at(socket.assigns.lines, index, &Map.put(&1, "unit_value", unit_value))
 
-        unit_value =
-          cond do
-            is_nil(sum) ->
-              line["unit_value"]
+          {:noreply, socket |> release_count_field(:sum, index) |> assign(:lines, lines)}
+        else
+          # Nothing counted to divide the sum by: the price stays.
+          message =
+            &dgettext("default", "%{item}: enter the count first, then the sum.", item: &1)
 
-            Decimal.compare(qty, zero) == :gt ->
-              Decimal.div(sum, qty) |> Decimal.round(2)
+          {:noreply, refuse_count_field(socket, :sum, index, message)}
+        end
 
-            true ->
-              line["unit_value"]
-          end
+      :empty ->
+        message =
+          &dgettext(
+            "default",
+            "%{item}: an empty field is not a sum. To drop the value, empty the price field.",
+            item: &1
+          )
 
-        Map.put(line, "unit_value", unit_value)
-      end)
+        {:noreply, refuse_count_field(socket, :sum, index, message)}
 
-    {:noreply, assign(socket, :lines, lines)}
+      reason ->
+        message = &TypedNumber.refused_message(reason, &1)
+        {:noreply, refuse_count_field(socket, :sum, index, message)}
+    end
   end
 
   @impl true
@@ -1230,6 +1235,7 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLive do
               stock_map={@stock_map}
               locale={@locale}
               editable={@editable?}
+              redraw={@count_redraw}
             />
           </div>
         </div>
@@ -1544,9 +1550,64 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLive do
     end)
   end
 
-  defp clamp_non_negative(%Decimal{} = d) do
-    zero = Decimal.new("0")
-    if Decimal.compare(d, zero) == :lt, do: zero, else: d
+  # A number typed by a person is their count (spec §10.4): `manual`, the base
+  # of the line, the parts of the photo runs kept as history only.
+  defp count_line(socket, index, qty) do
+    lines =
+      List.update_at(socket.assigns.lines, index, fn line ->
+        line
+        |> Lines.manual_edit(qty)
+        |> Map.put("_sum", line_value(qty, StockLedger.to_decimal_or_nil(line["unit_value"])))
+      end)
+
+    assign(socket, :lines, lines)
+  end
+
+  defp price_line(socket, index, unit_value) do
+    lines =
+      List.update_at(socket.assigns.lines, index, fn line ->
+        qty = StockLedger.to_decimal(line["counted_quantity"])
+
+        line
+        |> Map.put("unit_value", unit_value)
+        |> Map.put("_sum", line_value(qty, unit_value))
+      end)
+
+    assign(socket, :lines, lines)
+  end
+
+  defp line_value(_qty, nil), do: nil
+  defp line_value(qty, unit_value), do: qty |> Decimal.mult(unit_value) |> Decimal.round(2)
+
+  # Draws one field of the count sheet anew, with what its line holds.
+  defp redraw_count_field(socket, field, index) do
+    id = System.unique_integer([:positive])
+    update(socket, :count_redraw, &Map.put(&1, {field, index}, id))
+  end
+
+  # A value that was not taken: the field is drawn anew, the person is told and
+  # the posting button is held once.
+  defp refuse_count_field(socket, field, index, message) do
+    item = line_name(socket, index)
+
+    socket
+    |> redraw_count_field(field, index)
+    |> TypedNumber.hold({line_ref(socket, index), field}, item)
+    |> put_flash(:error, message.(item))
+  end
+
+  defp release_count_field(socket, field, index),
+    do: TypedNumber.release(socket, {line_ref(socket, index), field})
+
+  # A line by what it is, not by its position, which a removal shifts.
+  defp line_ref(socket, index) do
+    line = Enum.at(socket.assigns.lines, index)
+    line && LineOptions.line_key(line)
+  end
+
+  defp line_name(socket, index) do
+    line = Enum.at(socket.assigns.lines, index) || %{}
+    Map.get(socket.assigns.names, line["item_uuid"]) || line["name"] || "—"
   end
 
   defp warehouse_options?(nil), do: false

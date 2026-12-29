@@ -3302,3 +3302,38 @@ msgstr "Teie muudatust ei taastatud. Salvestatud kogus: %{quantity}"
 #, elixir-autogen, elixir-format
 msgid "Some quantities were changed elsewhere or not restored. Check the marked lines."
 msgstr "Osa koguseid on mujal muudetud või jäi taastamata. Kontrollige märgitud ridu."
+
+#: lib/phoenix_kit_warehouse/web/typed_number.ex
+#, elixir-autogen, elixir-format
+msgid "%{item}: enter a number of zero or more. The previous value is kept."
+msgstr "%{item}: sisestage arv, mis on null või suurem. Eelmine väärtus jäi alles."
+
+#: lib/phoenix_kit_warehouse/web/inventory_form_live.ex
+#, elixir-autogen, elixir-format
+msgid "%{item}: an empty field is not a count. Enter 0 if there is none."
+msgstr "%{item}: tühi väli ei ole loendus. Kui midagi pole, sisestage 0."
+
+#: lib/phoenix_kit_warehouse/web/stock_live.ex
+#, elixir-autogen, elixir-format
+msgid "Some minimum quantities were not restored after reconnecting. Check them."
+msgstr "Mõnda miinimumkogust ei taastatud pärast ühenduse taastumist. Kontrollige neid."
+
+#: lib/phoenix_kit_warehouse/web/typed_number.ex
+#, elixir-autogen, elixir-format
+msgid "%{item}: the number is too large. The previous value is kept."
+msgstr "%{item}: arv on liiga suur. Eelmine väärtus jäi alles."
+
+#: lib/phoenix_kit_warehouse/web/inventory_form_live.ex
+#, elixir-autogen, elixir-format
+msgid "%{item}: enter the count first, then the sum."
+msgstr "%{item}: sisestage enne kogus, siis summa."
+
+#: lib/phoenix_kit_warehouse/web/inventory_form_live.ex
+#, elixir-autogen, elixir-format
+msgid "%{item}: an empty field is not a sum. To drop the value, empty the price field."
+msgstr "%{item}: tühi väli ei ole summa. Summa eemaldamiseks tühjendage hinna väli."
+
+#: lib/phoenix_kit_warehouse/web/typed_number.ex
+#, elixir-autogen, elixir-format
+msgid "%{items}: what was typed was not accepted, the previous value is still there. Check it and press again."
+msgstr "%{items}: sisestatut ei võetud vastu, eelmine väärtus jäi alles. Kontrollige ja vajutage uuesti."

@@ -69,6 +69,7 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
   alias PhoenixKitWarehouse.Web.FilesFolderError
   alias PhoenixKitWarehouse.Web.{ItemSelectorScope, TrashActions, TrashMessages}
   alias PhoenixKitWarehouse.Web.LineKeys
+  alias PhoenixKitWarehouse.Web.TypedNumber
 
   # Events that change the transfer or its links. A transfer in the trash
   # answers none of them; the buttons are hidden, this is for a stale event.
@@ -277,6 +278,11 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
   def handle_event(event, _params, %{assigns: %{transfer: %{deleted_at: %DateTime{}}}} = socket)
       when event in @trash_blocked,
       do: refuse_trashed(socket)
+
+  # Something typed was not taken: the person is told before anything is posted.
+  def handle_event("ship", params, %{assigns: %{unaccepted: unaccepted}} = socket)
+      when map_size(unaccepted) > 0,
+      do: TypedNumber.hold_posting(socket, &handle_event("ship", params, &1))
 
   def handle_event(
         event,
@@ -494,22 +500,16 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
   @impl true
   def handle_event("remove_line", params, socket) do
     lines = LineKeys.delete_line(socket.assigns.lines, params["line"])
+    socket = TypedNumber.release_line(socket, params["line"])
     {:noreply, socket |> assign(:lines, lines) |> LineKeys.clear_note(params["line"])}
   end
 
   @impl true
   def handle_event("set_transfer_qty", params, socket) do
-    raw = params["transfer_quantity"] || "0"
-    qty = raw |> StockLedger.to_decimal() |> clamp_non_negative() |> StockLedger.format_quantity()
-
-    lines =
-      LineKeys.update_line(
-        socket.assigns.lines,
-        params["line"],
-        &Map.put(&1, "transfer_quantity", qty)
-      )
-
-    {:noreply, LineKeys.put_quantity(socket, lines, params["line"], "transfer_quantity")}
+    # A negative quantity must never get into a line: `issue_quantity/3`'s
+    # guarded decrement would add it to the source stock. `TypedNumber` refuses it.
+    {:noreply,
+     LineKeys.set_quantity(socket, params, "transfer_quantity", &StockLedger.format_quantity/1)}
   end
 
   def handle_event("recover_transfer_qty", params, socket) do
@@ -1479,17 +1479,6 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
       _, acc ->
         acc
     end)
-  end
-
-  # `StockLedger.issue_quantity/3`'s atomic decrement (`WHERE quantity >=
-  # qty`) only guards against too-large a quantity — a negative one makes
-  # the WHERE trivially true and the update *adds* to source stock instead
-  # of subtracting, corrupting the source warehouse's balance while the
-  # transfer still reports as shipped. Clamp client input here, same as
-  # GoodsIssueFormLive/GoodsReceiptFormLive's `clamp_non_negative/1`.
-  defp clamp_non_negative(%Decimal{} = d) do
-    zero = Decimal.new("0")
-    if Decimal.compare(d, zero) == :lt, do: zero, else: d
   end
 
   defp update_location(socket, field, raw_uuid) do
