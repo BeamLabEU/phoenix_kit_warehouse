@@ -638,11 +638,12 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
 
   # A refused entry: the field is drawn anew and gets the focus back.
   defp refuse_min_field(socket, item_uuid) do
-    socket = redraw_min_field(socket, item_uuid)
+    socket = update(socket, :min_redraw, &Map.put(&1, item_uuid, Refocus.refused()))
     Refocus.push(socket, min_field_id(item_uuid, socket.assigns.min_redraw[item_uuid]))
   end
 
-  defp min_field_id(item_uuid, redraw), do: "stock-min-#{item_uuid}#{redraw}"
+  defp min_field_id(item_uuid, redraw),
+    do: "stock-min-#{item_uuid}#{Refocus.number(redraw)}"
 
   defp scope_select_id(redraw), do: "stock-warehouse-scope-select#{redraw}"
 
@@ -1143,7 +1144,7 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
         wrapper_class="inline-block w-20"
         phx-debounce="blur"
         phx-hook="InvEnterBlur"
-        data-pkw-redrawn
+        data-pkw-refused={Refocus.refusal(@entry.redraw)}
       />
     </form>
     """

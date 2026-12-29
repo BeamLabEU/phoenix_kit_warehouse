@@ -1444,7 +1444,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
                       wrapper_class="inline-block w-24"
                       phx-debounce="blur"
                       phx-hook="InvEnterBlur"
-                      data-pkw-redrawn
+                      data-pkw-refused={LineKeys.refusal(@redraw, key)}
                       aria-describedby={@notes[key] && "gr-rcv-changed-#{key}"}
                     />
                     <LineKeys.line_note

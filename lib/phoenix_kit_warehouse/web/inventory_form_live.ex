@@ -1581,10 +1581,9 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLive do
   defp line_value(qty, unit_value), do: qty |> Decimal.mult(unit_value) |> Decimal.round(2)
 
   # Draws one field of the count sheet anew, with what its line holds.
-  defp redraw_count_field(socket, field, index) do
-    id = System.unique_integer([:positive])
-    update(socket, :count_redraw, &Map.put(&1, {field, index}, id))
-  end
+  # Only a refusal draws a count sheet field anew.
+  defp redraw_count_field(socket, field, index),
+    do: update(socket, :count_redraw, &Map.put(&1, {field, index}, Refocus.refused()))
 
   # A value that was not taken: the field is drawn anew, to be focused, the
   # person is told and the posting button is held once.

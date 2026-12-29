@@ -115,7 +115,10 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
 
       line ->
         message = TypedNumber.refused_message(reason, item_name(socket, line))
-        socket = socket |> redraw(key) |> hold_line(key) |> TypedNumber.say(message)
+
+        socket =
+          socket |> redraw(key, Refocus.refused()) |> hold_line(key) |> TypedNumber.say(message)
+
         Refocus.push(socket, input_id(prefix, key, socket.assigns.qty_redraw))
     end
   end
@@ -196,10 +199,13 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
   @spec input_id(String.t(), String.t(), map()) :: String.t()
   def input_id(prefix, key, redraw) do
     case redraw do
-      %{^key => n} -> "#{prefix}-#{key}-#{n}"
+      %{^key => kept} -> "#{prefix}-#{key}-#{Refocus.number(kept)}"
       _ -> "#{prefix}-#{key}"
     end
   end
+
+  @doc "The number of the refusal a line's input was drawn anew after, or nil."
+  def refusal(redraw, key), do: Refocus.refusal(redraw[key])
 
   @doc """
   A quantity form sent again after a reconnect. `doc` is the stored document;
@@ -303,10 +309,8 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
       else: redraw(socket, key)
   end
 
-  defp redraw(socket, key) do
-    id = System.unique_integer([:positive])
-    update(socket, :qty_redraw, &Map.put(&1, key, id))
-  end
+  defp redraw(socket, key, kept \\ System.unique_integer([:positive])),
+    do: update(socket, :qty_redraw, &Map.put(&1, key, kept))
 
   # Whether the line `key` names shares its item and options with another one.
   defp twin?(lines, key) do
