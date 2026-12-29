@@ -268,10 +268,10 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
          |> assign(:preview, nil)
          |> TrashActions.refuse_trashed(:order, &reload_order/1, &resume_files_tab/1)}
 
-  # Something typed was not taken: this press says so, the next one goes on.
-  def handle_event("conduct", _params, %{assigns: %{unaccepted: unaccepted}} = socket)
+  # Something typed was not taken: the person is told before anything is posted.
+  def handle_event("conduct", params, %{assigns: %{unaccepted: unaccepted}} = socket)
       when map_size(unaccepted) > 0,
-      do: {:noreply, TypedNumber.hold_posting(socket)}
+      do: TypedNumber.hold_posting(socket, &handle_event("conduct", params, &1))
 
   # "Move to trash" of the form's own document (TrashActions); the uuid is the
   # form's, not the browser's. After the move the form is drawn as trashed.

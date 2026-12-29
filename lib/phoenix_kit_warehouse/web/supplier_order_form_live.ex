@@ -373,10 +373,10 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
         {:noreply,
          TrashActions.refuse_trashed(socket, :order, &reload_order/1, &resume_files_tab/1)}
 
-  # Something typed was not taken: this press says so, the next one goes on.
-  def handle_event("post", _params, %{assigns: %{unaccepted: unaccepted}} = socket)
+  # Something typed was not taken: the person is told before anything is posted.
+  def handle_event("post", params, %{assigns: %{unaccepted: unaccepted}} = socket)
       when map_size(unaccepted) > 0,
-      do: {:noreply, TypedNumber.hold_posting(socket)}
+      do: TypedNumber.hold_posting(socket, &handle_event("post", params, &1))
 
   # A form without a version never read its buffer from the draft: it does not
   # write unchecked, it reads the draft again, as on a stale write.
@@ -512,6 +512,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
          |> assign_written(updated_order)
          |> LineKeys.assign_saved(updated_order, "ordered_quantity")
          |> assign(:lines, lines)
+         |> TypedNumber.release_all()
          |> put_flash(:info, dgettext("default", "10% reserve applied"))}
 
       {:error, :deleted} ->

@@ -320,10 +320,10 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
         {:noreply,
          TrashActions.refuse_trashed(socket, :receipt, &reload_receipt/1, &resume_files_tab/1)}
 
-  # Something typed was not taken: this press says so, the next one goes on.
-  def handle_event("post", _params, %{assigns: %{unaccepted: unaccepted}} = socket)
+  # Something typed was not taken: the person is told before anything is posted.
+  def handle_event("post", params, %{assigns: %{unaccepted: unaccepted}} = socket)
       when map_size(unaccepted) > 0,
-      do: {:noreply, TypedNumber.hold_posting(socket)}
+      do: TypedNumber.hold_posting(socket, &handle_event("post", params, &1))
 
   # "Move to trash" of the form's own receipt (TrashActions); the uuid is the
   # form's, not the browser's. After the move the form is drawn as trashed.
@@ -400,7 +400,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
          |> assign(:receipt, updated_receipt)
          |> assign(:lines, lines)
          |> LineKeys.assign_saved(updated_receipt, "received_quantity")
-         |> assign(:unaccepted, %{})
+         |> TypedNumber.release_all()
          |> put_flash(:info, dgettext("default", "All quantities set to ordered"))}
 
       {:error, :deleted} ->

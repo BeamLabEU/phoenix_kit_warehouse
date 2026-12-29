@@ -279,10 +279,10 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
       when event in @trash_blocked,
       do: refuse_trashed(socket)
 
-  # Something typed was not taken: this press says so, the next one goes on.
-  def handle_event("ship", _params, %{assigns: %{unaccepted: unaccepted}} = socket)
+  # Something typed was not taken: the person is told before anything is posted.
+  def handle_event("ship", params, %{assigns: %{unaccepted: unaccepted}} = socket)
       when map_size(unaccepted) > 0,
-      do: {:noreply, TypedNumber.hold_posting(socket)}
+      do: TypedNumber.hold_posting(socket, &handle_event("ship", params, &1))
 
   def handle_event(
         event,

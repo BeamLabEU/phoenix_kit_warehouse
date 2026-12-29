@@ -4,8 +4,9 @@ defmodule PhoenixKitWarehouse.Web.TypedNumber do
   sum. A text that is not one is refused, never read as zero.
 
   A document page also keeps, by `{line, field}`, what was typed and not taken,
-  so that the first press on a posting button after it does not post: a posted
-  document is not something its author can correct.
+  so that the first press on a posting button after it does not post, and
+  neither does the second half of a double click: a posted document is not
+  something its author can correct.
   """
 
   use Gettext, backend: PhoenixKitWarehouse.Gettext
@@ -14,6 +15,9 @@ defmodule PhoenixKitWarehouse.Web.TypedNumber do
   import Phoenix.LiveView, only: [put_flash: 3]
 
   alias PhoenixKit.Utils.Number
+
+  # A press sooner than this after the warning is the same double click.
+  @confirm_after_ms 1_000
 
   @doc """
   `{:ok, number}` for a number of zero or more, `:empty` for a field with
@@ -49,19 +53,40 @@ defmodule PhoenixKitWarehouse.Web.TypedNumber do
   end
 
   @doc "Remembers that what was typed into `field` was not taken; `item` names its line."
-  def hold(socket, field, item),
-    do: assign(socket, :unaccepted, Map.put(held(socket), field, item))
+  def hold(socket, field, item) do
+    socket
+    |> assign(:unaccepted, Map.put(held(socket), field, item))
+    |> assign(:warned_at, nil)
+  end
 
   @doc "A value was taken into `field`: nothing is held for it any more."
   def release(socket, field), do: assign(socket, :unaccepted, Map.delete(held(socket), field))
+
+  @doc "A value was written into every field: nothing is held."
+  def release_all(socket), do: assign(socket, :unaccepted, %{})
 
   @doc "A removed line holds nothing."
   def release_line(socket, line) do
     assign(socket, :unaccepted, Map.reject(held(socket), fn {{held, _}, _} -> held == line end))
   end
 
-  @doc "The answer to the first press on a posting button while something is held."
-  def hold_posting(socket) do
+  @doc """
+  A press on a posting button while something is held. The first one says what
+  was not accepted. One made a second or more after that warning runs `post`
+  with nothing held; a sooner one gets the warning again.
+  """
+  def hold_posting(socket, post) do
+    now = System.monotonic_time(:millisecond)
+    warned_at = socket.assigns[:warned_at]
+
+    if warned_at && now - warned_at >= confirm_after_ms() do
+      post.(release_all(socket))
+    else
+      {:noreply, socket |> assign(:warned_at, warned_at || now) |> warn()}
+    end
+  end
+
+  defp warn(socket) do
     items = socket |> held() |> Map.values() |> Enum.uniq() |> Enum.sort() |> Enum.join(", ")
 
     message =
@@ -71,7 +96,11 @@ defmodule PhoenixKitWarehouse.Web.TypedNumber do
         items: items
       )
 
-    socket |> assign(:unaccepted, %{}) |> put_flash(:error, message)
+    put_flash(socket, :error, message)
+  end
+
+  defp confirm_after_ms do
+    Application.get_env(:phoenix_kit_warehouse, :posting_confirm_after_ms, @confirm_after_ms)
   end
 
   defp held(socket), do: socket.assigns[:unaccepted] || %{}
