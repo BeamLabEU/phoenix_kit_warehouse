@@ -42,6 +42,7 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLive do
   alias PhoenixKitWarehouse.Web.Components.{CommentsPanel, TrashAction, WarehouseBrowser}
   alias PhoenixKitWarehouse.Web.FilesFolderError
   alias PhoenixKitWarehouse.Web.{InventoryAIPanel, ItemSelectorScope, TrashActions, TrashMessages}
+  alias PhoenixKitWarehouse.Web.Refocus
   alias PhoenixKitWarehouse.Web.TypedNumber
 
   alias PhoenixKit.Users.Auth
@@ -1585,15 +1586,19 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLive do
     update(socket, :count_redraw, &Map.put(&1, {field, index}, id))
   end
 
-  # A value that was not taken: the field is drawn anew, the person is told and
-  # the posting button is held once.
+  # A value that was not taken: the field is drawn anew, to be focused, the
+  # person is told and the posting button is held once.
   defp refuse_count_field(socket, field, index, message) do
     item = line_name(socket, index)
 
-    socket
-    |> redraw_count_field(field, index)
-    |> TypedNumber.hold({line_ref(socket, index), field}, item)
-    |> put_flash(:error, message.(item))
+    socket =
+      socket
+      |> redraw_count_field(field, index)
+      |> TypedNumber.hold({line_ref(socket, index), field}, item)
+      |> put_flash(:error, message.(item))
+
+    id = WarehouseBrowser.count_input_id(field, index, socket.assigns.count_redraw)
+    Refocus.push(socket, id)
   end
 
   defp release_count_field(socket, field, index),

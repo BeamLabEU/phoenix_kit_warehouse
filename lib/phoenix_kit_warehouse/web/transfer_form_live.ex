@@ -509,7 +509,13 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
     # A negative quantity must never get into a line: `issue_quantity/3`'s
     # guarded decrement would add it to the source stock. `TypedNumber` refuses it.
     {:noreply,
-     LineKeys.set_quantity(socket, params, "transfer_quantity", &StockLedger.format_quantity/1)}
+     LineKeys.set_quantity(
+       socket,
+       params,
+       "transfer_quantity",
+       "tr-qty",
+       &StockLedger.format_quantity/1
+     )}
   end
 
   def handle_event("recover_transfer_qty", params, socket) do

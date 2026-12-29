@@ -574,7 +574,13 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
     # Kept as canonical text, since the line goes into JSONB; a negative
     # quantity would make `GoodsIssues.create_from_internal_order/2` add to stock.
     {:noreply,
-     LineKeys.set_quantity(socket, params, "required_quantity", &StockLedger.format_quantity/1)}
+     LineKeys.set_quantity(
+       socket,
+       params,
+       "required_quantity",
+       "io-qty",
+       &StockLedger.format_quantity/1
+     )}
   end
 
   def handle_event("recover_required_qty", params, socket) do

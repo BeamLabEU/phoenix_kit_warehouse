@@ -341,7 +341,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsIssueFormLive do
   def handle_event("validate", _params, socket), do: {:noreply, socket}
 
   def handle_event("set_issued_qty", params, socket) do
-    {:noreply, LineKeys.set_quantity(socket, params, "issued_quantity")}
+    {:noreply, LineKeys.set_quantity(socket, params, "issued_quantity", "gi-iss")}
   end
 
   def handle_event("recover_issued_qty", params, socket) do

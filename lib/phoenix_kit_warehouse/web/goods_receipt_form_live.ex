@@ -369,7 +369,7 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLive do
   def handle_event("validate", _params, socket), do: {:noreply, socket}
 
   def handle_event("set_received_qty", params, socket) do
-    {:noreply, LineKeys.set_quantity(socket, params, "received_quantity")}
+    {:noreply, LineKeys.set_quantity(socket, params, "received_quantity", "gr-rcv")}
   end
 
   def handle_event("recover_received_qty", params, socket) do

@@ -17,6 +17,7 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
 
   alias PhoenixKitWarehouse.LineOptions
   alias PhoenixKitWarehouse.StockLedger
+  alias PhoenixKitWarehouse.Web.Refocus
   alias PhoenixKitWarehouse.Web.TypedNumber
 
   @doc """
@@ -82,15 +83,16 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
   A quantity event: `params` name the line and carry what its field holds under
   `field`. An empty field is zero. A text that is no quantity leaves the line as
   it is, is said to be refused, and the field is drawn anew with the number the
-  line has. `store` turns the number into what the document's lines keep.
+  line has, to be focused. `prefix` is the one the page gives `input_id/3`;
+  `store` turns the number into what the document's lines keep.
   """
-  def set_quantity(socket, params, field, store \\ & &1) do
+  def set_quantity(socket, params, field, prefix, store \\ & &1) do
     key = params["line"]
 
     case TypedNumber.parse(params[field]) do
       :empty -> put_number(socket, key, field, store.(Decimal.new(0)))
       {:ok, number} -> put_number(socket, key, field, store.(number))
-      reason -> refuse(socket, key, reason)
+      reason -> refuse(socket, key, prefix, reason)
     end
   end
 
@@ -99,14 +101,15 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
     socket |> TypedNumber.release({key, :quantity}) |> put_quantity(lines, key, field)
   end
 
-  defp refuse(socket, key, reason) do
+  defp refuse(socket, key, prefix, reason) do
     case line_at(socket, key) do
       nil ->
         socket
 
       line ->
         message = TypedNumber.refused_message(reason, item_name(socket, line))
-        socket |> redraw(key) |> hold_line(key) |> put_flash(:error, message)
+        socket = socket |> redraw(key) |> hold_line(key) |> put_flash(:error, message)
+        Refocus.push(socket, input_id(prefix, key, socket.assigns.qty_redraw))
     end
   end
 

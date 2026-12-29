@@ -34,13 +34,42 @@ window.PhoenixKitWarehouseHooks = window.PhoenixKitWarehouseHooks || {};
     },
   };
 
+  // Whether the person is still where the last value was given: Enter in a field
+  // or a choice in a list keeps them there; a click or a Tab takes them away.
+  var stayed = false;
+
+  window.addEventListener(
+    "keydown",
+    function (e) {
+      if (isCommitKey(e)) stayed = true;
+      else if (e.key === "Tab") stayed = false;
+    },
+    true
+  );
+  window.addEventListener("pointerdown", function () { stayed = false; }, true);
+  window.addEventListener(
+    "change",
+    function (e) {
+      if (e.target.tagName === "SELECT") stayed = true;
+    },
+    true
+  );
+
   // A control whose value was refused is drawn anew under a new id, and the
   // keyboard focus is lost with the old one. The server names the new control
   // (`PhoenixKitWarehouse.Web.Refocus`); LiveView dispatches this once the page
-  // is patched. A control the person has gone to meanwhile keeps the focus.
+  // is patched. It gets the focus only if the person stayed there. The core
+  // empties a "0" on a focus of their own: here the value stays, selected, so
+  // that typing replaces it.
   window.addEventListener("phx:phoenix_kit_warehouse:refocus", function (e) {
     var el = document.getElementById(e.detail.id);
     var active = document.activeElement;
-    if (el && (!active || active === document.body)) el.focus();
+    if (!stayed || !el || (active && active !== document.body)) return;
+
+    var clearsZero = el.hasAttribute("data-pk-zero-clear");
+    if (clearsZero) el.removeAttribute("data-pk-zero-clear");
+    el.focus();
+    if (el.select) el.select();
+    if (clearsZero) el.setAttribute("data-pk-zero-clear", "");
   });
 })();

@@ -1100,8 +1100,8 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
   defp blank_to_dash(""), do: "—"
   defp blank_to_dash(value), do: value
 
-  # The DOM id of a count sheet input; it changes when the input is drawn anew.
-  defp count_input_id(field, index, redraw) do
+  @doc "The DOM id of a count sheet input; it changes when the input is drawn anew."
+  def count_input_id(field, index, redraw) do
     case Map.fetch(redraw, {field, index}) do
       {:ok, n} -> "#{field}-input-#{index}-#{n}"
       :error -> "#{field}-input-#{index}"
