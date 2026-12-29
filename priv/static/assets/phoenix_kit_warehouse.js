@@ -72,4 +72,25 @@ window.PhoenixKitWarehouseHooks = window.PhoenixKitWarehouseHooks || {};
     if (el.select) el.select();
     if (clearsZero) el.setAttribute("data-pk-zero-clear", "");
   });
+
+  // A field is drawn anew under a new id. When the person is back in the old
+  // one, the patch puts the new field in before it takes the old one out, and
+  // the browser blurs the old one on that removal: the form is sent with both,
+  // the new one last, and the last wins. So what was typed since the focus is
+  // carried into the new one. Only the inputs this module draws anew.
+  window.addEventListener("focus", function (e) { e.target.__pkwTyped = false; }, true);
+  window.addEventListener("input", function (e) { e.target.__pkwTyped = true; }, true);
+  window.addEventListener(
+    "blur",
+    function (e) {
+      var el = e.target;
+      if (!el || !el.__pkwTyped || !el.form || !el.hasAttribute("data-pkw-redrawn")) return;
+
+      var fields = el.form.querySelectorAll("[data-pkw-redrawn]");
+      Array.prototype.forEach.call(fields, function (other) {
+        if (other !== el && other.name === el.name) other.value = el.value;
+      });
+    },
+    true
+  );
 })();

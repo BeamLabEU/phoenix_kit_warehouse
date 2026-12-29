@@ -3340,5 +3340,5 @@ msgstr ""
 
 #: lib/phoenix_kit_warehouse/web/stock_live.ex
 #, elixir-autogen, elixir-format
-msgid "Failed to change view"
+msgid "The view is changed, but the choice could not be saved."
 msgstr ""

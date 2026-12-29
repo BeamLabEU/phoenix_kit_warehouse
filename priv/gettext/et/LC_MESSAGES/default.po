@@ -3340,5 +3340,5 @@ msgstr "%{items}: sisestatut ei võetud vastu, eelmine väärtus jäi alles. Kon
 
 #: lib/phoenix_kit_warehouse/web/stock_live.ex
 #, elixir-autogen, elixir-format
-msgid "Failed to change view"
-msgstr "Vaate vahetamine ebaõnnestus"
+msgid "The view is changed, but the choice could not be saved."
+msgstr "Vaade vahetati, kuid valikut ei õnnestunud salvestada."

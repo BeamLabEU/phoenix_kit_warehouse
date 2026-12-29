@@ -12,7 +12,7 @@ defmodule PhoenixKitWarehouse.Web.TypedNumber do
   use Gettext, backend: PhoenixKitWarehouse.Gettext
 
   import Phoenix.Component, only: [assign: 3]
-  import Phoenix.LiveView, only: [put_flash: 3]
+  import Phoenix.LiveView, only: [clear_flash: 2, put_flash: 3]
 
   alias PhoenixKit.Utils.Number
 
@@ -59,15 +59,28 @@ defmodule PhoenixKitWarehouse.Web.TypedNumber do
     |> assign(:warned_at, nil)
   end
 
+  @doc "Says that a text was not taken; the message stays while something is held."
+  def say(socket, message), do: socket |> put_flash(:error, message) |> assign(:said, message)
+
   @doc "A value was taken into `field`: nothing is held for it any more."
-  def release(socket, field), do: assign(socket, :unaccepted, Map.delete(held(socket), field))
+  def release(socket, field), do: hold_only(socket, Map.delete(held(socket), field))
 
   @doc "A value was written into every field: nothing is held."
-  def release_all(socket), do: assign(socket, :unaccepted, %{})
+  def release_all(socket), do: hold_only(socket, %{})
 
   @doc "A removed line holds nothing."
   def release_line(socket, line) do
-    assign(socket, :unaccepted, Map.reject(held(socket), fn {{held, _}, _} -> held == line end))
+    hold_only(socket, Map.reject(held(socket), fn {{held, _}, _} -> held == line end))
+  end
+
+  # The message goes with the last field it was about; another error stays.
+  defp hold_only(socket, held) do
+    socket = assign(socket, :unaccepted, held)
+    said = socket.assigns[:said]
+
+    if held == %{} && said && Phoenix.Flash.get(socket.assigns.flash, :error) == said,
+      do: socket |> assign(:said, nil) |> clear_flash(:error),
+      else: socket
   end
 
   @doc """
@@ -96,7 +109,7 @@ defmodule PhoenixKitWarehouse.Web.TypedNumber do
         items: items
       )
 
-    put_flash(socket, :error, message)
+    say(socket, message)
   end
 
   defp confirm_after_ms do

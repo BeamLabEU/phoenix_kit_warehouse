@@ -1595,7 +1595,7 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLive do
       socket
       |> redraw_count_field(field, index)
       |> TypedNumber.hold({line_ref(socket, index), field}, item)
-      |> put_flash(:error, message.(item))
+      |> TypedNumber.say(message.(item))
 
     id = WarehouseBrowser.count_input_id(field, index, socket.assigns.count_redraw)
     Refocus.push(socket, id)

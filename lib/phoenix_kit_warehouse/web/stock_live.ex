@@ -231,12 +231,16 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
   end
 
   def handle_event("set_stock_view", %{"view" => v}, socket) when v in ["grouped", "flat"] do
+    # Shown either way: a store that keeps failing must not hide the other view.
+    socket = assign(socket, :stock_view, v)
+
     case save_choice(socket.assigns.current_user_uuid, %{"stock_view" => v}) do
       :ok ->
-        {:noreply, assign(socket, :stock_view, v)}
+        {:noreply, socket}
 
       :error ->
-        {:noreply, put_flash(socket, :error, dgettext("default", "Failed to change view"))}
+        message = dgettext("default", "The view is changed, but the choice could not be saved.")
+        {:noreply, put_flash(socket, :error, message)}
     end
   end
 
@@ -1139,6 +1143,7 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
         wrapper_class="inline-block w-20"
         phx-debounce="blur"
         phx-hook="InvEnterBlur"
+        data-pkw-redrawn
       />
     </form>
     """

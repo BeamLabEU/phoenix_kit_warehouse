@@ -1318,6 +1318,7 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
                       wrapper_class="inline-block w-24"
                       phx-debounce="blur"
                       phx-hook="InvEnterBlur"
+                      data-pkw-redrawn
                       aria-describedby={@notes[key] && "tr-qty-changed-#{key}"}
                     />
                     <LineKeys.line_note

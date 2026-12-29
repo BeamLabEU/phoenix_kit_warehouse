@@ -3340,5 +3340,5 @@ msgstr "%{items}: what was typed was not accepted, the previous value is still t
 
 #: lib/phoenix_kit_warehouse/web/stock_live.ex
 #, elixir-autogen, elixir-format
-msgid "Failed to change view"
-msgstr "Failed to change view"
+msgid "The view is changed, but the choice could not be saved."
+msgstr "The view is changed, but the choice could not be saved."

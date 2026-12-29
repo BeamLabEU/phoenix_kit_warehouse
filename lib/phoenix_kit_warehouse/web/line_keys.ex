@@ -96,9 +96,16 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
     end
   end
 
+  # The hold at a line ends with another number only: a field drawn anew sends
+  # the number the line has, without the person having typed anything.
   defp put_number(socket, key, field, number) do
     lines = update_line(socket.assigns.lines, key, &Map.put(&1, field, number))
-    socket |> TypedNumber.release({key, :quantity}) |> put_quantity(lines, key, field)
+
+    same? =
+      same_number?(number_at(socket.assigns.lines, key, field), number_at(lines, key, field))
+
+    socket = if same?, do: socket, else: TypedNumber.release(socket, {key, :quantity})
+    put_quantity(socket, lines, key, field)
   end
 
   defp refuse(socket, key, prefix, reason) do
@@ -108,7 +115,7 @@ defmodule PhoenixKitWarehouse.Web.LineKeys do
 
       line ->
         message = TypedNumber.refused_message(reason, item_name(socket, line))
-        socket = socket |> redraw(key) |> hold_line(key) |> put_flash(:error, message)
+        socket = socket |> redraw(key) |> hold_line(key) |> TypedNumber.say(message)
         Refocus.push(socket, input_id(prefix, key, socket.assigns.qty_redraw))
     end
   end
