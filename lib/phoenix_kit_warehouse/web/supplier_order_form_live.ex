@@ -45,6 +45,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
   alias PhoenixKitWarehouse.Web.Components.LineExplanations
 
   alias PhoenixKitWarehouse.Web.FilesFolderError
+  alias PhoenixKitWarehouse.Web.LineKeys
   alias PhoenixKitWarehouse.Web.TrashActions
   alias PhoenixKitWarehouse.Web.TrashMessages
 
@@ -79,6 +80,8 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
       |> assign(:admin?, admin?)
       |> assign(:order, nil)
       |> assign(:lines, [])
+      |> assign(:qty_redraw, %{})
+      |> assign(:saved_qty, %{})
       |> assign(:note, "")
       |> assign(:draft_version, nil)
       |> assign(:active_tab, :general)
@@ -241,6 +244,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
   defp assign_edit_buffer(socket, order) do
     socket
     |> assign(:lines, order.lines)
+    |> LineKeys.assign_saved(order, "ordered_quantity")
     |> assign(:note, order.note || "")
     |> assign(:draft_version, SupplierOrders.draft_version(order))
   end
@@ -441,6 +445,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
             {:noreply,
              socket
              |> assign_written(updated_order)
+             |> LineKeys.assign_saved(updated_order, "ordered_quantity")
              |> assign(:supplier_name, supplier_name)}
 
           {:error, :deleted} ->
@@ -465,18 +470,24 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
 
   @impl true
   def handle_event("set_ordered_qty", params, socket) do
-    index = String.to_integer(params["index"])
     raw = params["ordered_quantity"] || "0"
 
     qty = StockLedger.to_decimal(raw) |> clamp_non_negative()
 
     lines =
-      socket.assigns.lines
-      |> List.update_at(index, fn line ->
-        Map.put(line, "ordered_quantity", qty)
-      end)
+      LineKeys.update_line(
+        socket.assigns.lines,
+        params["line"],
+        &Map.put(&1, "ordered_quantity", qty)
+      )
 
     {:noreply, assign(socket, :lines, lines)}
+  end
+
+  def handle_event("recover_ordered_qty", params, socket) do
+    LineKeys.recover(socket, socket.assigns.order, params, "ordered_quantity", fn ->
+      handle_event("set_ordered_qty", params, socket)
+    end)
   end
 
   # ---------------------------------------------------------------------------
@@ -503,6 +514,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
         {:noreply,
          socket
          |> assign_written(updated_order)
+         |> LineKeys.assign_saved(updated_order, "ordered_quantity")
          |> assign(:lines, lines)
          |> put_flash(:info, dgettext("default", "10% reserve applied"))}
 
@@ -549,6 +561,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
             {:noreply,
              socket
              |> assign_written(updated_order)
+             |> LineKeys.assign_saved(updated_order, "ordered_quantity")
              |> put_flash(:info, dgettext("default", "Draft saved"))}
 
           {:error, :deleted} ->
@@ -587,7 +600,10 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
       # Posted is the version the save wrote: whatever got appended between
       # the two transactions is not posted unseen.
       {:ok, saved_order, version} ->
-        socket = assign_written(socket, saved_order)
+        socket =
+          socket
+          |> assign_written(saved_order)
+          |> LineKeys.assign_saved(saved_order, "ordered_quantity")
 
         case SupplierOrders.post_supplier_order(saved_order, user_uuid, expected_version: version) do
           {:ok, _posted_order} ->
@@ -837,6 +853,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
              socket
              |> assign_written(updated_order)
              |> assign(:lines, updated_order.lines)
+             |> LineKeys.assign_saved(updated_order, "ordered_quantity")
              |> assign(:source_refs, source_refs)
              |> assign(:show_source_picker, false)
              |> assign(:source_picker_selected, [])
@@ -1267,6 +1284,8 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
               lines={@lines}
               posted?={@read_only?}
               received_summary={@received_summary}
+              saved={@saved_qty}
+              redraw={@qty_redraw}
             />
             <LineExplanations.explanations
               id="supplier-order-explanations"
@@ -1353,6 +1372,8 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
 
   attr(:lines, :list, required: true)
   attr(:posted?, :boolean, required: true)
+  attr(:saved, :map, required: true)
+  attr(:redraw, :map, required: true)
   attr(:received_summary, :map, default: %{})
 
   defp supplier_order_lines_table(assigns) do
@@ -1381,7 +1402,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
               </td>
             </tr>
           <% end %>
-          <%= for {line, index} <- Enum.with_index(@lines) do %>
+          <%= for {line, key} <- LineKeys.keyed(@lines) do %>
             <% ordered = StockLedger.to_decimal(line["ordered_quantity"] || "0") %>
             <% shortfall = StockLedger.to_decimal(line["shortfall_quantity"] || "0") %>
             <% reserve = Decimal.sub(ordered, shortfall) %>
@@ -1411,13 +1432,15 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLive do
                   <span class="tabular-nums text-sm">{fmt_qty(line["ordered_quantity"])}</span>
                 <% else %>
                   <form
-                    id={"so-qty-form-#{index}"}
+                    id={"so-qty-form-#{key}"}
                     phx-change="set_ordered_qty"
                     phx-submit="set_ordered_qty"
+                    phx-auto-recover="recover_ordered_qty"
                   >
-                    <input type="hidden" name="index" value={index} />
+                    <input type="hidden" name="line" value={key} />
+                    <input type="hidden" name="saved" value={@saved[key]} />
                     <.decimal_input
-                      id={"so-qty-#{index}"}
+                      id={LineKeys.input_id("so-qty", key, @redraw)}
                       name="ordered_quantity"
                       value={fmt_qty(line["ordered_quantity"])}
                       placeholder="0"

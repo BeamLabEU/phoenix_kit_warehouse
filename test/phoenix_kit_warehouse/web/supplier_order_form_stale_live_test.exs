@@ -153,12 +153,12 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormStaleLiveTest do
     do: assert(Map.take(reload(appended), @written) == Map.take(appended, @written))
 
   # The form draws the stored draft now: its two lines, not the buffer's one.
-  defp assert_buffer_reread(lv, draft) do
-    unless has_element?(lv, "#so-qty-0") do
+  defp assert_buffer_reread(lv, %{draft: draft, a: a, b: b}) do
+    unless has_element?(lv, "#so-qty-#{a.uuid}") do
       render_patch(lv, form_path(draft, "lines"))
     end
 
-    assert has_element?(lv, "#so-qty-1")
+    assert has_element?(lv, "#so-qty-#{b.uuid}")
   end
 
   # Writes `note` to the draft right after the first update of a supplier
@@ -197,7 +197,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormStaleLiveTest do
   describe "a form opened before generation appended to its draft" do
     test "Save draft: changed elsewhere, nothing written, the stored draft drawn", ctx do
       {:ok, lv, _html} = live(ctx.conn, form_path(ctx.draft, "lines"))
-      refute has_element?(lv, "#so-qty-1")
+      refute has_element?(lv, "#so-qty-#{ctx.b.uuid}")
       appended = generate!(ctx)
 
       html = lv |> element("button[phx-click=save_draft]") |> render_click()
@@ -205,7 +205,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormStaleLiveTest do
       assert html =~ @stale
       refute html =~ "Draft saved"
       assert_appended_kept(appended)
-      assert_buffer_reread(lv, ctx.draft)
+      assert_buffer_reread(lv, ctx)
     end
 
     test "Save draft after a quantity was typed keeps what generation appended", ctx do
@@ -213,14 +213,14 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormStaleLiveTest do
       appended = generate!(ctx)
 
       lv
-      |> form("#so-qty-form-0", %{"index" => "0", "ordered_quantity" => "9"})
+      |> form(~s(form[phx-change="set_ordered_qty"]), %{"ordered_quantity" => "9"})
       |> render_change()
 
       html = lv |> element("button[phx-click=save_draft]") |> render_click()
 
       assert html =~ @stale
       assert_appended_kept(appended)
-      assert has_element?(lv, "#so-qty-0[value='5']")
+      assert has_element?(lv, "#so-qty-#{ctx.a.uuid}[value='5']")
     end
 
     test "Post: changed elsewhere, not posted", ctx do
@@ -232,7 +232,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormStaleLiveTest do
       assert html =~ @stale
       assert_appended_kept(appended)
       assert reload(appended).status == "draft"
-      assert_buffer_reread(lv, ctx.draft)
+      assert_buffer_reread(lv, ctx)
     end
 
     test "Add 10% reserve: changed elsewhere, nothing written", ctx do
@@ -244,7 +244,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormStaleLiveTest do
       assert html =~ @stale
       refute html =~ "10% reserve applied"
       assert_appended_kept(appended)
-      assert_buffer_reread(lv, ctx.draft)
+      assert_buffer_reread(lv, ctx)
     end
 
     test "choosing another supplier: changed elsewhere, the supplier stays", ctx do
@@ -259,7 +259,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormStaleLiveTest do
 
       assert html =~ @stale
       assert_appended_kept(appended)
-      assert_buffer_reread(lv, ctx.draft)
+      assert_buffer_reread(lv, ctx)
     end
 
     test "importing from an internal order: changed elsewhere, nothing imported", ctx do
@@ -279,7 +279,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormStaleLiveTest do
       refute html =~ "Lines imported"
       assert_appended_kept(appended)
       refute has_element?(lv, "button[phx-click=source_picker_confirm]")
-      assert_buffer_reread(lv, ctx.draft)
+      assert_buffer_reread(lv, ctx)
     end
 
     test "attaching an internal order: changed elsewhere, no link written", ctx do
@@ -298,7 +298,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormStaleLiveTest do
       assert html =~ @stale
       refute html =~ "Link added"
       assert_appended_kept(appended)
-      assert_buffer_reread(lv, ctx.draft)
+      assert_buffer_reread(lv, ctx)
     end
 
     test "removing a link: changed elsewhere, the link stays", ctx do
@@ -312,7 +312,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormStaleLiveTest do
 
       assert html =~ @stale
       assert_appended_kept(appended)
-      assert_buffer_reread(lv, ctx.draft)
+      assert_buffer_reread(lv, ctx)
     end
 
     test "Lines -> Files -> Lines does not make the old lines current", ctx do
@@ -322,13 +322,13 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormStaleLiveTest do
       render_patch(lv, form_path(ctx.draft, "files"))
       render_patch(lv, form_path(ctx.draft, "lines"))
       # The tab switch reads the document, not the lines being edited.
-      refute has_element?(lv, "#so-qty-1")
+      refute has_element?(lv, "#so-qty-#{ctx.b.uuid}")
 
       html = lv |> element("button[phx-click=save_draft]") |> render_click()
 
       assert html =~ @stale
       assert_appended_kept(appended)
-      assert_buffer_reread(lv, ctx.draft)
+      assert_buffer_reread(lv, ctx)
     end
 
     test "after the reread the action goes through", ctx do
@@ -365,13 +365,13 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormStaleLiveTest do
       {:ok, lv, _html} = live(ctx.conn, form_path(ctx.draft, "lines"))
 
       lv
-      |> form("#so-qty-form-0", %{"index" => "0", "ordered_quantity" => "7"})
+      |> form(~s(form[phx-change="set_ordered_qty"]), %{"ordered_quantity" => "7"})
       |> render_change()
 
       assert lv |> element("button[phx-click=save_draft]") |> render_click() =~ "Draft saved"
 
       lv
-      |> form("#so-qty-form-0", %{"index" => "0", "ordered_quantity" => "8,5"})
+      |> form(~s(form[phx-change="set_ordered_qty"]), %{"ordered_quantity" => "8,5"})
       |> render_change()
 
       html = lv |> element("button[phx-click=save_draft]") |> render_click()
@@ -392,7 +392,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormStaleLiveTest do
       {:ok, lv, _html} = live(ctx.conn, form_path(ctx.draft, "lines"))
 
       lv
-      |> form("#so-qty-form-0", %{"index" => "0", "ordered_quantity" => "6"})
+      |> form(~s(form[phx-change="set_ordered_qty"]), %{"ordered_quantity" => "6"})
       |> render_change()
 
       assert {:error, {:live_redirect, _}} =
@@ -407,7 +407,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormStaleLiveTest do
       {:ok, lv, _html} = live(ctx.conn, form_path(ctx.draft, "lines"))
 
       lv
-      |> form("#so-qty-form-0", %{"index" => "0", "ordered_quantity" => "6"})
+      |> form(~s(form[phx-change="set_ordered_qty"]), %{"ordered_quantity" => "6"})
       |> render_change()
 
       written_between = "written between the save and the post"
@@ -535,7 +535,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormStaleLiveTest do
       {:ok, lv, _html} = live(ctx.conn, form_path(draft, "lines"))
 
       lv
-      |> form("#so-qty-form-0", %{"index" => "0", "ordered_quantity" => "6"})
+      |> form(~s(form[phx-change="set_ordered_qty"]), %{"ordered_quantity" => "6"})
       |> render_change()
 
       html = lv |> element("button[phx-click=post]") |> render_click()
@@ -544,7 +544,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormStaleLiveTest do
       assert ordered(reload(draft), ctx.a) == "6"
 
       lv
-      |> form("#so-qty-form-0", %{"index" => "0", "ordered_quantity" => "7"})
+      |> form(~s(form[phx-change="set_ordered_qty"]), %{"ordered_quantity" => "7"})
       |> render_change()
 
       html = lv |> element("button[phx-click=save_draft]") |> render_click()
@@ -559,7 +559,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormStaleLiveTest do
       {:ok, lv, _html} = live(ctx.conn, form_path(ctx.draft, "lines"))
 
       lv
-      |> form("#so-qty-form-0", %{"index" => "0", "ordered_quantity" => "9"})
+      |> form(~s(form[phx-change="set_ordered_qty"]), %{"ordered_quantity" => "9"})
       |> render_change()
 
       :sys.replace_state(lv.pid, fn state ->
@@ -571,7 +571,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormStaleLiveTest do
       assert html =~ @stale
       refute html =~ "Draft saved"
       assert ordered(reload(ctx.draft), ctx.a) == "3"
-      assert has_element?(lv, "#so-qty-0[value='3']")
+      assert has_element?(lv, "#so-qty-#{ctx.a.uuid}[value='3']")
 
       html = lv |> element("button[phx-click=save_draft]") |> render_click()
       assert html =~ "Draft saved"

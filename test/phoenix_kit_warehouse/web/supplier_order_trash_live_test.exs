@@ -385,7 +385,7 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderTrashLiveTest do
       {:ok, lv, _html} = live(conn, form_path(trashed) <> "/lines")
 
       assert has_element?(lv, "td", "Plank")
-      refute has_element?(lv, "#so-qty-form-0")
+      refute has_element?(lv, ~s(form[phx-change="set_ordered_qty"]))
     end
 
     test "the files tab does not look for or make a storage folder",
@@ -604,10 +604,10 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderTrashLiveTest do
       {:ok, lv, _html} = live(conn, form_path(order) <> "/lines")
 
       lv
-      |> form("#so-qty-form-0", %{"ordered_quantity" => "47"})
+      |> form(~s(form[phx-change="set_ordered_qty"]), %{"ordered_quantity" => "47"})
       |> render_change()
 
-      assert has_element?(lv, "#so-qty-0[value='47']")
+      assert has_element?(lv, ~s(input[name="ordered_quantity"][value="47"]))
 
       {:ok, _} = SupplierOrders.soft_delete_supplier_order(order, admin.uuid)
       lv |> element("button[phx-click=save_draft]") |> render_click()

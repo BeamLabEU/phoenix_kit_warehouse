@@ -312,8 +312,8 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLiveTest do
       {:ok, lv, _html} = live(conn, items_path(transfer.uuid))
 
       lv
-      |> element("#tr-qty-form-0")
-      |> render_change(%{"index" => "0", "transfer_quantity" => "7"})
+      |> element("#tr-qty-form-#{item_uuid}")
+      |> render_change(%{"transfer_quantity" => "7"})
 
       html = render(lv)
       assert html =~ ~r/7/
@@ -329,8 +329,8 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLiveTest do
       {:ok, lv, _html} = live(conn, items_path(transfer.uuid))
 
       lv
-      |> element("#tr-qty-form-0")
-      |> render_change(%{"index" => "0", "transfer_quantity" => "2,5"})
+      |> element("#tr-qty-form-#{item_uuid}")
+      |> render_change(%{"transfer_quantity" => "2,5"})
 
       [line] = :sys.get_state(lv.pid).socket.assigns.lines
       assert line["transfer_quantity"] == "2.5"
@@ -346,8 +346,8 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLiveTest do
       {:ok, lv, _html} = live(conn, items_path(transfer.uuid))
 
       lv
-      |> element("#tr-qty-form-0")
-      |> render_change(%{"index" => "0", "transfer_quantity" => "0.25"})
+      |> element("#tr-qty-form-#{item_uuid}")
+      |> render_change(%{"transfer_quantity" => "0.25"})
 
       [line] = :sys.get_state(lv.pid).socket.assigns.lines
       assert line["transfer_quantity"] == "0.25"
@@ -371,91 +371,47 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLiveTest do
   end
 
   # ---------------------------------------------------------------------------
-  # Line index guards — a tampered/malformed phx-value-index (or hidden
-  # "index" form field) must neither crash the LiveView nor silently touch
-  # the wrong line. `render_click`/`render_change`'s explicit value map
-  # overrides the element's real DOM value, simulating a tampered client.
+  # Line key guards — a tampered or missing line key must neither crash the
+  # LiveView nor touch a line. `render_click`'s explicit value map stands for a
+  # tampered client.
   # ---------------------------------------------------------------------------
 
-  describe "line index guards" do
-    test "remove_line ignores a non-numeric index instead of crashing", %{conn: conn} do
+  describe "line key guards" do
+    setup %{conn: conn} do
       admin = create_admin_user()
       conn = log_in_admin(conn, admin)
-      [loc_a, loc_b] = setup_warehouses!(["TR Idx A", "TR Idx B"])
+      [loc_a, loc_b] = setup_warehouses!(["TR Key A", "TR Key B"])
       item_a = Ecto.UUID.generate()
       item_b = Ecto.UUID.generate()
       transfer = create_draft_with_two_lines(loc_a, loc_b, item_a, item_b)
 
       {:ok, lv, _html} = live(conn, items_path(transfer.uuid))
 
-      lv
-      |> element("button[phx-click='remove_line'][phx-value-index='0']")
-      |> render_click(%{"index" => "not-a-number"})
-
-      {:ok, updated} = Transfers.get_transfer(transfer.uuid)
-      assert length(updated.lines) == 2
+      %{lv: lv, item_a: item_a, before: :sys.get_state(lv.pid).socket.assigns.lines}
     end
 
-    test "remove_line ignores a negative index instead of deleting the last line", %{
-      conn: conn
-    } do
-      admin = create_admin_user()
-      conn = log_in_admin(conn, admin)
-      [loc_a, loc_b] = setup_warehouses!(["TR Idx C", "TR Idx D"])
-      item_a = Ecto.UUID.generate()
-      item_b = Ecto.UUID.generate()
-      transfer = create_draft_with_two_lines(loc_a, loc_b, item_a, item_b)
+    for {what, params} <- [{"an unknown key", %{"line" => "no-such-line"}}, {"no key", %{}}] do
+      @params params
 
-      {:ok, lv, _html} = live(conn, items_path(transfer.uuid))
+      test "remove_line with #{what} removes nothing", %{lv: lv, before: before} do
+        render_click(lv, "remove_line", @params)
 
-      # Real DOM index is 0 (first line); a negative index is otherwise a
-      # valid integer (String.to_integer/1 wouldn't reject it) but
-      # List.delete_at/2 treats it as "from the end", which would silently
-      # delete item_b's line instead of item_a's.
-      lv
-      |> element("button[phx-click='remove_line'][phx-value-index='0']")
-      |> render_click(%{"index" => "-1"})
+        assert :sys.get_state(lv.pid).socket.assigns.lines == before
+      end
 
-      {:ok, updated} = Transfers.get_transfer(transfer.uuid)
-      assert Enum.map(updated.lines, & &1["item_uuid"]) == [item_a, item_b]
+      test "set_transfer_qty with #{what} changes nothing", %{lv: lv, before: before} do
+        render_click(lv, "set_transfer_qty", Map.put(@params, "transfer_quantity", "99"))
+
+        assert :sys.get_state(lv.pid).socket.assigns.lines == before
+      end
     end
 
-    test "set_transfer_qty ignores a negative index instead of updating the wrong line", %{
-      conn: conn
-    } do
-      admin = create_admin_user()
-      conn = log_in_admin(conn, admin)
-      [loc_a, loc_b] = setup_warehouses!(["TR Idx E", "TR Idx F"])
-      item_a = Ecto.UUID.generate()
-      item_b = Ecto.UUID.generate()
-      transfer = create_draft_with_two_lines(loc_a, loc_b, item_a, item_b)
+    test "remove_line removes the line its button names", %{lv: lv, item_a: item_a} do
+      button = "button[phx-click='remove_line'][phx-value-line='#{item_a}']"
+      lv |> element(button) |> render_click()
 
-      {:ok, lv, _html} = live(conn, items_path(transfer.uuid))
-
-      lv
-      |> element("#tr-qty-form-0")
-      |> render_change(%{"index" => "-1", "transfer_quantity" => "99"})
-
-      {:ok, updated} = Transfers.get_transfer(transfer.uuid)
-      refute Enum.any?(updated.lines, &(&1["transfer_quantity"] == "99"))
-    end
-
-    test "set_transfer_qty ignores a non-numeric index instead of crashing", %{conn: conn} do
-      admin = create_admin_user()
-      conn = log_in_admin(conn, admin)
-      [loc_a, loc_b] = setup_warehouses!(["TR Idx G", "TR Idx H"])
-      item_a = Ecto.UUID.generate()
-      item_b = Ecto.UUID.generate()
-      transfer = create_draft_with_two_lines(loc_a, loc_b, item_a, item_b)
-
-      {:ok, lv, _html} = live(conn, items_path(transfer.uuid))
-
-      lv
-      |> element("#tr-qty-form-0")
-      |> render_change(%{"index" => "not-a-number", "transfer_quantity" => "99"})
-
-      {:ok, updated} = Transfers.get_transfer(transfer.uuid)
-      refute Enum.any?(updated.lines, &(&1["transfer_quantity"] == "99"))
+      assert [%{"item_uuid" => left}] = :sys.get_state(lv.pid).socket.assigns.lines
+      refute left == item_a
     end
   end
 

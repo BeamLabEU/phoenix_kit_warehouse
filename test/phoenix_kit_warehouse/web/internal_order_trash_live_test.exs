@@ -392,7 +392,7 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderTrashLiveTest do
       {:ok, lv, _html} = live(conn, form_path(trashed) <> "/items")
 
       assert has_element?(lv, "td", "Plank")
-      refute has_element?(lv, "#io-qty-form-0")
+      refute has_element?(lv, ~s(form[phx-change="set_required_qty"]))
       refute has_element?(lv, "button[phx-click=remove_line]")
     end
 

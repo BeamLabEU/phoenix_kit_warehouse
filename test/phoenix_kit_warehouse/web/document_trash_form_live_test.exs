@@ -177,7 +177,7 @@ defmodule PhoenixKitWarehouse.Web.DocumentTrashFormLiveTest do
   # differently, so every one of them needs the guard to say "moved to the trash".
   defp draft_events(:gr) do
     [
-      {"set_received_qty", %{"index" => "0", "received_quantity" => "9"}},
+      {"set_received_qty", %{"line" => "x", "received_quantity" => "9"}},
       {"receive_all", %{}},
       {"set_location", %{"location_uuid" => @other_location}},
       {"save_draft", %{}},
@@ -191,7 +191,7 @@ defmodule PhoenixKitWarehouse.Web.DocumentTrashFormLiveTest do
 
   defp draft_events(:gi) do
     [
-      {"set_issued_qty", %{"index" => "0", "issued_quantity" => "9"}},
+      {"set_issued_qty", %{"line" => "x", "issued_quantity" => "9"}},
       {"set_location", %{"location_uuid" => @other_location}},
       {"set_reason", %{"reason" => "write_off"}},
       {"save_draft", %{}},
@@ -225,8 +225,8 @@ defmodule PhoenixKitWarehouse.Web.DocumentTrashFormLiveTest do
       {"open_link_picker", %{}},
       {"source_picker_confirm", %{}},
       {"remove_source_ref", %{"type" => "order", "uuid" => Ecto.UUID.generate()}},
-      {"remove_line", %{"index" => "0"}},
-      {"set_transfer_qty", %{"index" => "0", "transfer_quantity" => "9"}},
+      {"remove_line", %{"line" => "x"}},
+      {"set_transfer_qty", %{"line" => "x", "transfer_quantity" => "9"}},
       {"set_source_location", %{"location_uuid" => @other_location}},
       {"set_destination_location", %{"location_uuid" => @other_location}},
       {"save_draft", %{}},

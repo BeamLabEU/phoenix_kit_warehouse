@@ -241,8 +241,8 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLiveTest do
 
       # Update the ordered qty for line 0
       lv
-      |> element("#so-qty-form-0")
-      |> render_change(%{"index" => "0", "ordered_quantity" => "5"})
+      |> element("#so-qty-form-#{hd(order.lines)["item_uuid"]}")
+      |> render_change(%{"ordered_quantity" => "5"})
 
       html = render(lv)
       assert html =~ ~r/5/
@@ -279,8 +279,8 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLiveTest do
       {:ok, lv, _html} = live(conn, lines_path(order.uuid))
 
       lv
-      |> element("#so-qty-form-0")
-      |> render_change(%{"index" => "0", "ordered_quantity" => "2,5"})
+      |> element("#so-qty-form-#{hd(order.lines)["item_uuid"]}")
+      |> render_change(%{"ordered_quantity" => "2,5"})
 
       [line] = :sys.get_state(lv.pid).socket.assigns.lines
       assert Decimal.equal?(line["ordered_quantity"], Decimal.new("2.5"))
@@ -317,8 +317,8 @@ defmodule PhoenixKitWarehouse.Web.SupplierOrderFormLiveTest do
       {:ok, lv, _html} = live(conn, lines_path(order.uuid))
 
       lv
-      |> element("#so-qty-form-0")
-      |> render_change(%{"index" => "0", "ordered_quantity" => "0.25"})
+      |> element("#so-qty-form-#{hd(order.lines)["item_uuid"]}")
+      |> render_change(%{"ordered_quantity" => "0.25"})
 
       [line] = :sys.get_state(lv.pid).socket.assigns.lines
       assert Decimal.equal?(line["ordered_quantity"], Decimal.new("0.25"))

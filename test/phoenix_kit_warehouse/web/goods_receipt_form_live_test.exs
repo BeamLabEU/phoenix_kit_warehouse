@@ -306,8 +306,8 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLiveTest do
       {:ok, lv, _html} = live(conn, lines_path(receipt.uuid))
 
       lv
-      |> element("#gr-rcv-form-0")
-      |> render_change(%{"index" => "0", "received_quantity" => "5"})
+      |> element("#gr-rcv-form-#{hd(receipt.lines)["item_uuid"]}")
+      |> render_change(%{"received_quantity" => "5"})
 
       html = render(lv)
       assert html =~ ~r/5/
@@ -323,10 +323,10 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLiveTest do
 
       {:ok, lv, _html} = live(conn, lines_path(receipt.uuid))
 
-      wrapper = lv |> element("#gr-rcv-form-0 > div") |> render()
+      wrapper = lv |> element("#gr-rcv-form-#{hd(receipt.lines)["item_uuid"]} > div") |> render()
       assert wrapper =~ ~s(class="inline-block w-24")
 
-      control = lv |> element("#gr-rcv-0") |> render()
+      control = lv |> element("#gr-rcv-#{hd(receipt.lines)["item_uuid"]}") |> render()
       refute control =~ "w-24"
     end
 
@@ -338,8 +338,8 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLiveTest do
       {:ok, lv, _html} = live(conn, lines_path(receipt.uuid))
 
       lv
-      |> element("#gr-rcv-form-0")
-      |> render_change(%{"index" => "0", "received_quantity" => "2,5"})
+      |> element("#gr-rcv-form-#{hd(receipt.lines)["item_uuid"]}")
+      |> render_change(%{"received_quantity" => "2,5"})
 
       assert render(lv) =~ "2.5"
     end
@@ -352,8 +352,8 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLiveTest do
       {:ok, lv, _html} = live(conn, lines_path(receipt.uuid))
 
       lv
-      |> element("#gr-rcv-form-0")
-      |> render_change(%{"index" => "0", "received_quantity" => "0.25"})
+      |> element("#gr-rcv-form-#{hd(receipt.lines)["item_uuid"]}")
+      |> render_change(%{"received_quantity" => "0.25"})
 
       assert render(lv) =~ "0.25"
     end
@@ -366,13 +366,13 @@ defmodule PhoenixKitWarehouse.Web.GoodsReceiptFormLiveTest do
       {:ok, lv, _html} = live(conn, lines_path(receipt.uuid))
 
       lv
-      |> element("#gr-rcv-form-0")
-      |> render_change(%{"index" => "0", "received_quantity" => "abc"})
+      |> element("#gr-rcv-form-#{hd(receipt.lines)["item_uuid"]}")
+      |> render_change(%{"received_quantity" => "abc"})
 
       # The input's own value, not the whole page: uuids and session tokens on
       # the page are hex/base64 and may contain "abc" by chance.
-      assert has_element?(lv, "#gr-rcv-0")
-      refute has_element?(lv, "#gr-rcv-0[value*='abc']")
+      assert has_element?(lv, ~s(input[name="received_quantity"]))
+      refute has_element?(lv, ~s(input[name="received_quantity"][value*="abc"]))
     end
 
     test "ordered_quantity is shown as read-only on draft", %{conn: conn} do

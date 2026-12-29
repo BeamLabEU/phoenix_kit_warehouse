@@ -50,6 +50,7 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
   alias PhoenixKitWarehouse.Web.Components.LineOptionsText
   alias PhoenixKitWarehouse.Web.FilesFolderError
   alias PhoenixKitWarehouse.Web.ItemSelectorScope
+  alias PhoenixKitWarehouse.Web.LineKeys
   alias PhoenixKitWarehouse.Web.SupplierOrderPreview, as: Preview
   alias PhoenixKitWarehouse.Web.TrashActions
   alias PhoenixKitWarehouse.Web.TrashMessages
@@ -86,6 +87,8 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
       |> assign(:selector_scope, nil)
       |> assign(:order, nil)
       |> assign(:lines, [])
+      |> assign(:qty_redraw, %{})
+      |> assign(:saved_qty, %{})
       |> assign(:note, "")
       |> assign(:names, %{})
       |> assign(:active_tab, :general)
@@ -232,6 +235,7 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
   defp assign_edit_buffer(socket, order, locale) do
     socket
     |> assign(:lines, order.lines)
+    |> LineKeys.assign_saved(order, "required_quantity")
     |> assign(:note, order.note || "")
     |> assign(:names, build_names_map(order.lines, locale))
   end
@@ -466,6 +470,7 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
           socket
           |> assign(:order, updated_order)
           |> assign(:lines, updated_order.lines)
+          |> LineKeys.assign_saved(updated_order, "required_quantity")
           |> assign(:names, build_names_map(updated_order.lines, locale))
           |> assign(:source_refs, source_refs)
           |> assign(:show_source_picker, false)
@@ -551,15 +556,13 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
   # ---------------------------------------------------------------------------
 
   @impl true
-  def handle_event("remove_line", %{"index" => index_str}, socket) do
-    index = String.to_integer(index_str)
-    lines = List.delete_at(socket.assigns.lines, index)
+  def handle_event("remove_line", params, socket) do
+    lines = LineKeys.delete_line(socket.assigns.lines, params["line"])
     {:noreply, assign(socket, :lines, lines)}
   end
 
   @impl true
   def handle_event("set_required_qty", params, socket) do
-    index = String.to_integer(params["index"])
     raw = params["required_quantity"] || "0"
 
     # Store the canonical text, never what was typed: a "2,5" or a stray
@@ -570,12 +573,19 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
     qty = raw |> StockLedger.to_decimal() |> clamp_non_negative() |> StockLedger.format_quantity()
 
     lines =
-      socket.assigns.lines
-      |> List.update_at(index, fn line ->
-        Map.put(line, "required_quantity", qty)
-      end)
+      LineKeys.update_line(
+        socket.assigns.lines,
+        params["line"],
+        &Map.put(&1, "required_quantity", qty)
+      )
 
     {:noreply, assign(socket, :lines, lines)}
+  end
+
+  def handle_event("recover_required_qty", params, socket) do
+    LineKeys.recover(socket, socket.assigns.order, params, "required_quantity", fn ->
+      handle_event("set_required_qty", params, socket)
+    end)
   end
 
   @impl true
@@ -601,6 +611,7 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
             {:noreply,
              socket
              |> assign(:order, updated_order)
+             |> LineKeys.assign_saved(updated_order, "required_quantity")
              |> put_flash(:info, dgettext("default", "Draft saved"))}
 
           {:error, :deleted} ->
@@ -632,13 +643,24 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
 
     order = socket.assigns.order
 
-    with {:ok, saved_order} <- ensure_saved(order, save_attrs),
-         {:ok, _posted_order} <- InternalOrders.post_internal_order(saved_order, user_uuid) do
-      {:noreply,
-       socket
-       |> put_flash(:info, dgettext("default", "Internal order conducted"))
-       |> push_navigate(to: Routes.path("/admin/warehouse/internal-orders"))}
-    else
+    # What the save wrote stays written when the post is refused.
+    {socket, result} =
+      case ensure_saved(order, save_attrs) do
+        {:ok, saved_order} ->
+          {LineKeys.assign_saved(socket, saved_order, "required_quantity"),
+           InternalOrders.post_internal_order(saved_order, user_uuid)}
+
+        error ->
+          {socket, error}
+      end
+
+    case result do
+      {:ok, _posted_order} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, dgettext("default", "Internal order conducted"))
+         |> push_navigate(to: Routes.path("/admin/warehouse/internal-orders"))}
+
       {:error, :deleted} ->
         {:noreply, trashed_meanwhile(socket)}
 
@@ -1228,6 +1250,8 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
               names={@names}
               posted?={@read_only?}
               locale={@locale}
+              saved={@saved_qty}
+              redraw={@qty_redraw}
             />
             <LineExplanations.explanations
               id="internal-order-explanations"
@@ -1319,6 +1343,8 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
   attr(:lines, :list, required: true)
   attr(:names, :map, required: true)
   attr(:posted?, :boolean, required: true)
+  attr(:saved, :map, required: true)
+  attr(:redraw, :map, required: true)
   attr(:locale, :string, required: true)
 
   defp internal_order_lines_table(assigns) do
@@ -1343,7 +1369,7 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
               </td>
             </tr>
           <% end %>
-          <%= for {line, index} <- Enum.with_index(@lines) do %>
+          <%= for {line, key} <- LineKeys.keyed(@lines) do %>
             <tr class="hover">
               <td>
                 <div class="font-medium">
@@ -1362,13 +1388,15 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
                   <span class="tabular-nums">{fmt_stored_qty(line["required_quantity"])}</span>
                 <% else %>
                   <form
-                    id={"io-qty-form-#{index}"}
+                    id={"io-qty-form-#{key}"}
                     phx-change="set_required_qty"
                     phx-submit="set_required_qty"
+                    phx-auto-recover="recover_required_qty"
                   >
-                    <input type="hidden" name="index" value={index} />
+                    <input type="hidden" name="line" value={key} />
+                    <input type="hidden" name="saved" value={@saved[key]} />
                     <.decimal_input
-                      id={"io-qty-#{index}"}
+                      id={LineKeys.input_id("io-qty", key, @redraw)}
                       name="required_quantity"
                       value={line["required_quantity"] || ""}
                       placeholder="0"
@@ -1385,7 +1413,7 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderFormLive do
                   <button
                     type="button"
                     phx-click="remove_line"
-                    phx-value-index={index}
+                    phx-value-line={key}
                     class="btn btn-ghost btn-xs text-error"
                     title={dgettext("default", "Remove")}
                   >
