@@ -601,6 +601,12 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLiveTest do
       assert_redrawn(lv, html, before, "sum", "0")
     end
 
+    # How long after the warning a second press counts; read by the page's process.
+    defp confirm_after(ms) do
+      Application.put_env(:phoenix_kit_warehouse, :posting_confirm_after_ms, ms)
+      on_exit(fn -> Application.delete_env(:phoenix_kit_warehouse, :posting_confirm_after_ms) end)
+    end
+
     defp held(lv), do: :sys.get_state(lv.pid).socket.assigns[:unaccepted] || %{}
 
     defp stock(item),
@@ -614,8 +620,31 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLiveTest do
       assert render_click(lv, "post", %{}) =~ "#{item.name}: what was typed was not accepted"
       assert Decimal.equal?(stock(item), Decimal.new("5"))
 
+      confirm_after(0)
       render_click(lv, "post", %{})
       assert Decimal.equal?(stock(item), Decimal.new("7"))
+    end
+
+    test "a press made at once after the warning does not conduct", %{lv: lv, item: item} do
+      confirm_after(60_000)
+      typed(lv, "set_counted", "counted_quantity", "7")
+      typed(lv, "set_counted", "counted_quantity", "abc")
+      render_click(lv, "post", %{})
+
+      assert render_click(lv, "post", %{}) =~ "#{item.name}: what was typed was not accepted"
+      assert Decimal.equal?(stock(item), Decimal.new("5"))
+    end
+
+    test "a refusal after the warning is said again before anything is conducted",
+         %{lv: lv, item: item} do
+      confirm_after(0)
+      typed(lv, "set_counted", "counted_quantity", "7")
+      typed(lv, "set_counted", "counted_quantity", "abc")
+      render_click(lv, "post", %{})
+      typed(lv, "set_price", "unit_value", "abc")
+
+      assert render_click(lv, "post", %{}) =~ "what was typed was not accepted"
+      assert Decimal.equal?(stock(item), Decimal.new("5"))
     end
 
     test "a value taken into the same field lets the button go", %{lv: lv, item: item} do
@@ -636,7 +665,6 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLiveTest do
 
         assert render_click(lv, "post", %{}) =~ "what was typed was not accepted"
         assert Decimal.equal?(stock(item), Decimal.new("5"))
-        assert held(lv) == %{}
       end
     end
 
@@ -652,6 +680,7 @@ defmodule PhoenixKitWarehouse.Web.InventoryFormLiveTest do
       assert render_click(posted, "repost", %{}) =~ "what was typed was not accepted"
       assert Decimal.equal?(stock(item), Decimal.new("5"))
 
+      confirm_after(0)
       render_click(posted, "repost", %{})
       assert Decimal.equal?(stock(item), Decimal.new("7"))
     end

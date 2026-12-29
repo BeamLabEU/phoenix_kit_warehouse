@@ -45,8 +45,12 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
   defp line(item, field, quantity),
     do: %{"item_uuid" => item, "name" => "Item", field => quantity}
 
-  # What each document's page calls its quantity, and how the test writes and
-  # reads the stored one.
+  # How long after the warning a second press counts; read by the page's process.
+  defp confirm_after(ms) do
+    Application.put_env(:phoenix_kit_warehouse, :posting_confirm_after_ms, ms)
+    on_exit(fn -> Application.delete_env(:phoenix_kit_warehouse, :posting_confirm_after_ms) end)
+  end
+
   # The button that posts each document.
   defp post_event(:internal_order), do: "conduct"
   defp post_event(:transfer), do: "ship"
@@ -55,6 +59,8 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
   # What was typed and not taken, as the page keeps it.
   defp held(view), do: :sys.get_state(view.pid).socket.assigns[:unaccepted] || %{}
 
+  # What each document's page calls its quantity, and how the test writes and
+  # reads the stored one.
   defp document(:internal_order) do
     %{
       segment: "internal-orders",
@@ -237,11 +243,25 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
     assert render_click(view, "post") =~ "Item: what was typed was not accepted"
     assert doc.get.(doc.record.uuid).status == "draft"
 
+    confirm_after(0)
     render_click(view, "post")
 
     assert doc.get.(doc.record.uuid).status == "posted"
     assert stored(doc) == [{a, "3"}]
     assert Decimal.equal?(StockLedger.get_quantity(a, @location), Decimal.new("3"))
+  end
+
+  for {kind, button} <- [goods_receipt: "receive_all", supplier_order: "add_reserve"] do
+    test "#{kind}: #{button} writes every quantity, so nothing stays held", %{conn: conn} do
+      doc = draft(unquote(kind), ["3"])
+      view = open(conn, doc)
+
+      type(view, doc.event, 0, doc.field, "abc")
+      assert map_size(held(view)) == 1
+      render_click(view, unquote(button))
+
+      assert held(view) == %{}
+    end
   end
 
   for kind <- ~w(internal_order transfer)a do
@@ -300,7 +320,28 @@ defmodule PhoenixKitWarehouse.Web.LineRecoveryLiveTest do
         assert html =~ "Item: what was typed was not accepted"
         assert doc.get.(doc.record.uuid).status == "draft"
         assert stored(doc) == [{a, "3"}]
-        assert held(view) == %{}
+        assert map_size(held(view)) == 1
+      end
+
+      test "does not post on a press made at once after the warning", %{conn: conn} do
+        confirm_after(60_000)
+        doc = draft(@kind, ["3"])
+        view = open(conn, doc)
+
+        type(view, doc.event, 0, doc.field, "abc")
+        render_click(view, post_event(@kind))
+        render_click(view, post_event(@kind))
+
+        assert doc.get.(doc.record.uuid).status == "draft"
+        assert map_size(held(view)) == 1
+
+        confirm_after(0)
+
+        # Let through: the page leaves, or it stays with nothing held.
+        case render_click(view, post_event(@kind)) do
+          {:error, {:live_redirect, _}} -> :ok
+          html when is_binary(html) -> assert held(view) == %{}
+        end
       end
 
       test "lets the button go once the same field took a value", %{conn: conn} do
