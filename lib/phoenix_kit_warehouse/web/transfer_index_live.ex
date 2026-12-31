@@ -424,9 +424,11 @@ defmodule PhoenixKitWarehouse.Web.TransferIndexLive do
             >
               #TR-{entry.number}
             </.link>
-            <span class={["badge badge-sm", status_badge_class(entry.status)]}>
-              {entry.status_label}
-            </span>
+            <.status_badge
+              status={entry.status}
+              label={entry.status_label}
+              color={status_badge_class(entry.status)}
+            />
           </:card_header>
 
           <.table_default_header>
@@ -561,9 +563,11 @@ defmodule PhoenixKitWarehouse.Web.TransferIndexLive do
     assigns = %{entry: entry}
 
     ~H"""
-    <span class={["badge badge-sm", status_badge_class(@entry.status)]}>
-      {@entry.status_label}
-    </span>
+    <.status_badge
+      status={@entry.status}
+      label={@entry.status_label}
+      color={status_badge_class(@entry.status)}
+    />
     """
   end
 
@@ -575,9 +579,11 @@ defmodule PhoenixKitWarehouse.Web.TransferIndexLive do
     assigns = %{entry: entry}
 
     ~H"""
-    <span class={["badge badge-sm", status_badge_class(@entry.status)]}>
-      {@entry.status_label}
-    </span>
+    <.status_badge
+      status={@entry.status}
+      label={@entry.status_label}
+      color={status_badge_class(@entry.status)}
+    />
     """
   end
 

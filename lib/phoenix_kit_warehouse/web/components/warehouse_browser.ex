@@ -30,6 +30,7 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
 
   import PhoenixKitBilling.Web.Components.CurrencyDisplay, only: [currency_compact: 1]
   import PhoenixKitWeb.Components.Core.DecimalInput, only: [decimal_input: 1]
+  import PhoenixKitWeb.Components.Core.EmptyState, only: [empty_state: 1]
   import PhoenixKitWeb.Components.Core.Icon, only: [icon: 1]
   import PhoenixKitWeb.Components.Core.Modal, only: [modal: 1]
 
@@ -222,12 +223,7 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
     ~H"""
     <div>
       <%= if @lines == [] do %>
-        <div class="text-center py-8 text-base-content/50">
-          <.icon name="hero-clipboard-document-list" class="w-8 h-8 mx-auto mb-2 opacity-30" />
-          <p class="text-sm">
-            {dgettext("default", "No lines yet. Add items from the catalogue below.")}
-          </p>
-        </div>
+        <.empty_state icon="hero-clipboard-document-list" title={dgettext("default", "No lines yet. Add items from the catalogue below.")} class="py-8" />
       <% else %>
         <% grouped = group_lines(@lines) %>
         <p
@@ -617,10 +613,7 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
     ~H"""
     <div>
       <%= if @stock_items == [] do %>
-        <div class="text-center py-8 text-base-content/50">
-          <.icon name="hero-cube" class="w-8 h-8 mx-auto mb-2 opacity-30" />
-          <p class="text-sm">{dgettext("default", "No items in stock.")}</p>
-        </div>
+        <.empty_state icon="hero-cube" title={dgettext("default", "No items in stock.")} class="py-8" />
       <% else %>
         <div class="flex flex-col gap-2">
           <%= for {catalogue, catalogue_groups} <- @grouped do %>
@@ -922,10 +915,7 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
 
       <%!-- Candidate list --%>
       <%= if @candidates == [] do %>
-        <div class="text-center py-8 text-base-content/50">
-          <.icon name="hero-document-magnifying-glass" class="w-8 h-8 mx-auto mb-2 opacity-30" />
-          <p class="text-sm">{dgettext("default", "No documents found.")}</p>
-        </div>
+        <.empty_state icon="hero-document-magnifying-glass" title={dgettext("default", "No documents found.")} class="py-8" />
       <% else %>
         <div class="overflow-y-auto max-h-96 flex flex-col gap-0.5">
           <%= for candidate <- @candidates do %>

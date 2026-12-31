@@ -26,6 +26,7 @@ defmodule PhoenixKitWarehouse.Web.InventoryAIPanel do
   import Phoenix.LiveView,
     only: [allow_upload: 3, cancel_upload: 3, connected?: 1, consume_uploaded_entries: 3]
 
+  import PhoenixKitWeb.Components.Core.Badge, only: [status_badge: 1]
   import PhoenixKitWeb.Components.Core.DecimalInput, only: [decimal_input: 1]
   import PhoenixKitWeb.Components.Core.Icon, only: [icon: 1]
 
@@ -1080,7 +1081,7 @@ defmodule PhoenixKitWarehouse.Web.InventoryAIPanel do
             <span class="text-xs text-base-content/60">
               {photo_count(run)}
             </span>
-            <span class={["badge badge-sm", status_class(run.status)]}>{status_text(run.status)}</span>
+            <.status_badge status={run.status} label={status_text(run.status)} color={status_class(run.status)} />
             <span class="text-xs text-base-content/60">
               {UserNames.label(@ai.users, run.created_by_uuid)} · {Calendar.strftime(
                 run.inserted_at,

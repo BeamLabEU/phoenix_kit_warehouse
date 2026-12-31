@@ -1000,10 +1000,8 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
                 <.table_default_row hover={false}>
                   <.table_default_cell
                     colspan={length(@selected_columns) + 1}
-                    class="text-center py-10 text-base-content/50"
                   >
-                    <.icon name="hero-cube" class="h-10 w-10 mx-auto mb-2 opacity-50" />
-                    <div class="text-sm font-medium">{dgettext("default", "No items in stock.")}</div>
+                    <.empty_state icon="hero-cube" title={dgettext("default", "No items in stock.")} class="py-10" />
                   </.table_default_cell>
                 </.table_default_row>
               <% end %>

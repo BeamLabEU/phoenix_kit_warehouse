@@ -507,15 +507,9 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderIndexLive do
               <.table_default_row hover={false}>
                 <.table_default_cell
                   colspan={length(@selected_columns) + if(@view == "trash", do: 3, else: 1)}
-                  class="text-center py-10 text-base-content/50"
                 >
-                  <.icon name="hero-arrow-right-circle" class="h-10 w-10 mx-auto mb-2 opacity-50" />
-                  <div id={@view == "trash" && "io-trash-empty"} class="text-sm font-medium">
-                    <%= if @view == "trash" do %>
-                      {dgettext("default", "The trash is empty")}
-                    <% else %>
-                      {dgettext("default", "No internal orders yet")}
-                    <% end %>
+                  <div id={@view == "trash" && "io-trash-empty"}>
+                    <.empty_state icon="hero-arrow-right-circle" title={if(@view == "trash", do: dgettext("default", "The trash is empty"), else: dgettext("default", "No internal orders yet"))} class="py-10" />
                   </div>
                 </.table_default_cell>
               </.table_default_row>
