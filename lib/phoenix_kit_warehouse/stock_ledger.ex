@@ -393,15 +393,10 @@ defmodule PhoenixKitWarehouse.StockLedger do
   the value is normalised first and only the digits that were actually
   entered survive: `5.000000 -> "5"`, `1.500000 -> "1.5"`, `0.000000 -> "0"`.
 
-  `Decimal.normalize/1` leaves an integral value in exponent form (`5E+0`),
-  which `:normal` formatting then prints as plain `5`.
+  Core's `PhoenixKit.Utils.Number.format_decimal/1` does the printing: never
+  an exponent, never a trailing zero.
   """
-  def format_quantity(value) do
-    value
-    |> to_decimal()
-    |> Decimal.normalize()
-    |> Decimal.to_string(:normal)
-  end
+  def format_quantity(value), do: value |> to_decimal() |> Number.format_decimal()
 
   @doc """
   Coerces a value to Decimal or nil. nil, blank strings, and empty strings
