@@ -65,7 +65,6 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
   require Logger
 
   import PhoenixKitBilling.Web.Components.CurrencyDisplay, only: [currency_compact: 1]
-  import PhoenixKitWarehouse.Web.Components.SortHeader, only: [sort_header: 1]
 
   alias PhoenixKitCatalogue.Catalogue
   alias PhoenixKitCatalogue.Schemas.Item
@@ -435,7 +434,8 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
   end
 
   @impl true
-  def handle_event("flip_sort_dir", _params, socket) do
+  # The sort selector's direction button: `sort_dir` is the flipped value.
+  def handle_event("set_sort", %{"sort_dir" => _dir}, socket) do
     {:noreply, push_url_state(socket, sort_dir: flip_dir(socket.assigns.sort_dir))}
   end
 
@@ -904,19 +904,7 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
           >
             <:toolbar_title>
               <div class="flex flex-wrap items-center gap-2">
-                <form id="stock-search" phx-change="search" class="contents">
-                  <label class="input input-sm w-full sm:w-64">
-                    <.icon name="hero-magnifying-glass" class="h-4 w-4 opacity-50" />
-                    <input
-                      type="search"
-                      name="search"
-                      value={@search}
-                      placeholder={dgettext("default", "Search...")}
-                      class="grow"
-                      phx-debounce="300"
-                    />
-                  </label>
-                </form>
+                <.search_toolbar id="stock-search" value={@search} class="w-full sm:w-64" />
 
                 <%= for id <- @active_filters,
                         meta = Map.get(StockColumnConfig.column_metadata_map(), id),
@@ -934,28 +922,13 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
               <span class="text-sm text-base-content/70 whitespace-nowrap">
                 {dgettext("default", "Sort by:")}
               </span>
-              <form id="stock-sort" phx-change="set_sort" class="join">
-                <select name="sort_by" class="select select-sm join-item">
-                  <%= for meta <- sortable_visible(@selected_columns) do %>
-                    <option value={meta.id} selected={@sort_by == meta.id}>{meta.label.()}</option>
-                  <% end %>
-                </select>
-                <button
-                  type="button"
-                  phx-click="flip_sort_dir"
-                  class="btn btn-sm btn-ghost join-item"
-                  title={
-                    if @sort_dir == :asc,
-                      do: dgettext("default", "Ascending"),
-                      else: dgettext("default", "Descending")
-                  }
-                >
-                  <.icon
-                    name={if @sort_dir == :asc, do: "hero-chevron-up", else: "hero-chevron-down"}
-                    class="w-4 h-4"
-                  />
-                </button>
-              </form>
+              <.sort_selector
+                id="stock-sort"
+                sort_by={@sort_by}
+                sort_dir={@sort_dir}
+                options={for meta <- sortable_visible(@selected_columns), do: {meta.id, meta.label.()}}
+                event="set_sort"
+              />
 
               <button
                 type="button"
@@ -977,19 +950,19 @@ defmodule PhoenixKitWarehouse.Web.StockLive do
               <.table_default_row hover={false}>
                 <% meta_map = StockColumnConfig.column_metadata_map() %>
                 <%= for col <- @selected_columns, meta = Map.get(meta_map, col), meta do %>
-                  <.table_default_header_cell class={if meta.align == :right, do: "text-right"}>
-                    <%= if meta.sortable? do %>
-                      <.sort_header
-                        by={meta.id}
-                        label={meta.label.()}
-                        sort_by={@sort_by}
-                        sort_dir={@sort_dir}
-                        align={meta.align}
-                      />
-                    <% else %>
+                  <%= if meta.sortable? do %>
+                    <.sort_header_cell
+                      field={meta.id}
+                      sort={%{by: @sort_by, dir: @sort_dir}}
+                      align={meta.align}
+                    >
                       {meta.label.()}
-                    <% end %>
-                  </.table_default_header_cell>
+                    </.sort_header_cell>
+                  <% else %>
+                    <.table_default_header_cell class={if meta.align == :right, do: "text-right"}>
+                      {meta.label.()}
+                    </.table_default_header_cell>
+                  <% end %>
                 <% end %>
                 <.table_default_header_cell class="w-12"></.table_default_header_cell>
               </.table_default_row>
