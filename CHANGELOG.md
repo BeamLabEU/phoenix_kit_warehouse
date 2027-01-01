@@ -2,6 +2,28 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.9.0 - 2027-01-01
+
+### Fixed
+
+- **A page that reconnects no longer writes its old values over newer ones** (#56). After a server restart or a laptop waking up, an open page saved its old minimum quantities, goods issue reason and warehouse choice again. Now only what the person changed is saved.
+- **A typed quantity stays on its own line after a reconnect** (#57). On the five documents with quantity lines (internal orders, supplier orders, goods receipts, goods issues, transfers) it could land on a neighbouring line if the lines had changed meanwhile. Quantities of two lines with the same item and options are not restored; the page says to check them.
+- **Text that is not a number is refused instead of being read as zero** (#59). "abc" or "12 pcs" used to set a minimum quantity, a stocktake count or a line's quantity to zero, and erased a price. Negative and too large numbers are refused too. The field shows its previous value again, and a message names the item.
+- **A minimum, reason or warehouse choice that could not be saved is no longer shown as saved** (#56, #60), and a saved warehouse that has since been deleted stays selected in the list, under its name or as "Deleted warehouse".
+- **The keyboard focus returns to a field whose value was refused** (#60), and what was typed there meanwhile is kept.
+- **`mix phoenix_kit.update` no longer takes an unreadable database for a missing installation** (#61). The migration version is read through core's `ModuleChain`, which raises when it cannot read it.
+
+### Added
+
+- **A line says when its quantity was changed elsewhere while the page was disconnected**, or when what was typed there could not be restored, with the saved quantity (#58).
+
+### Changed
+
+- ⚠️ **Core floor raised to 3.15.0** (`>= 3.15.0 and < 4.0.0`, was `>= 3.14.1`), the first core with `ModuleChain`; a host on an older core keeps 0.8.1. No migration.
+- **The first press on a posting button after a refused value does not post** (#59). It names the items to check; a second press, a second or more later, posts what the page shows. Saving a draft is not affected.
+- **An emptied stocktake count is refused**, with a message to enter 0 (#59). An emptied quantity on another document still means zero.
+- Pages left open during the update do not restore typed quantities the first time they reconnect; reload them.
+
 ## 0.8.1 - 2026-12-28
 
 ### Fixed
