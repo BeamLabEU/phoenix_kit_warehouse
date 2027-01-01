@@ -603,7 +603,7 @@ defmodule PhoenixKitWarehouse.Web.StockLiveTest do
 
       html =
         lv
-        |> element("form#stock-search")
+        |> element(~s(#stock-search input[name="search"]))
         |> render_change(%{"search" => "Bolt"})
 
       assert html =~ "Searchable Bolt"

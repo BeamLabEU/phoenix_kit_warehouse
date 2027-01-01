@@ -52,11 +52,17 @@ defmodule PhoenixKitWarehouse.Web.InventoriesLiveParityTest do
     d2 = draft(a, "beta-note")
     {:ok, lv, _} = live(login(conn, a), inv_path())
 
-    html = render_change(element(lv, ~s(form[phx-change="search"])), %{"search" => "alpha"})
+    html =
+      render_change(element(lv, ~s(input[name="search"][phx-change="search"])), %{
+        "search" => "alpha"
+      })
+
     assert html =~ "/admin/warehouse/inventory/#{d1.uuid}"
     refute html =~ "/admin/warehouse/inventory/#{d2.uuid}"
 
-    html = render_change(element(lv, ~s(form[phx-change="search"])), %{"search" => ""})
+    html =
+      render_change(element(lv, ~s(input[name="search"][phx-change="search"])), %{"search" => ""})
+
     assert html =~ "/admin/warehouse/inventory/#{d2.uuid}"
   end
 

@@ -888,12 +888,13 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
         <% end %>
         <%!-- Status badge (in_transit / done / cancelled) --%>
         <%= if @transfer do %>
-          <span
+          <.status_badge
             :if={@transfer.status != "draft"}
-            class={["badge badge-lg", status_badge_class(@transfer.status)]}
-          >
-            {status_label(@transfer.status)}
-          </span>
+            status={@transfer.status}
+            label={status_label(@transfer.status)}
+            color={status_badge_class(@transfer.status)}
+            size={:lg}
+          />
         <% end %>
       </div>
 
@@ -981,9 +982,11 @@ defmodule PhoenixKitWarehouse.Web.TransferFormLive do
                 <div>
                   <dt class="text-base-content/60 font-medium">{dgettext("default", "Status")}</dt>
                   <dd class="mt-0.5">
-                    <span class={["badge badge-sm", status_badge_class(@transfer.status)]}>
-                      {status_label(@transfer.status)}
-                    </span>
+                    <.status_badge
+                      status={@transfer.status}
+                      label={status_label(@transfer.status)}
+                      color={status_badge_class(@transfer.status)}
+                    />
                   </dd>
                 </div>
                 <%= if @transfer.inserted_at do %>
