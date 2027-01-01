@@ -165,10 +165,10 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderIndexLive do
     {:noreply, push_url_state(socket, sort_by: sort_by, sort_dir: sort_dir)}
   end
 
+  # The sort selector's direction button sends the direction it offers.
   @impl true
-  # The sort selector's direction button: `sort_dir` is the flipped value.
-  def handle_event("set_sort", %{"sort_dir" => _dir}, socket) do
-    {:noreply, push_url_state(socket, sort_dir: flip_dir(socket.assigns.sort_dir))}
+  def handle_event("set_sort", %{"sort_dir" => dir}, socket) when dir in ["asc", "desc"] do
+    {:noreply, push_url_state(socket, sort_dir: String.to_existing_atom(dir))}
   end
 
   # The uuid comes from the browser; a malformed one is a document that is not
@@ -370,7 +370,7 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderIndexLive do
         >
           <:toolbar_title>
             <div class="flex flex-wrap items-center gap-2">
-              <.search_toolbar id="io-search" value={@search} class="w-full sm:w-64" />
+              <.search_toolbar id="io-search" value={@search} clearable class="w-full sm:w-64" />
 
               <%= for id <- @active_filters,
                         meta = Map.get(InternalOrderColumnConfig.column_metadata_map(), id),
@@ -481,7 +481,16 @@ defmodule PhoenixKitWarehouse.Web.InternalOrderIndexLive do
                   colspan={length(@selected_columns) + if(@view == "trash", do: 3, else: 1)}
                 >
                   <div id={@view == "trash" && "io-trash-empty"}>
-                    <.empty_state icon="hero-arrow-right-circle" title={if(@view == "trash", do: dgettext("default", "The trash is empty"), else: dgettext("default", "No internal orders yet"))} class="py-10" />
+                    <.empty_state
+                      icon="hero-arrow-right-circle"
+                      title={
+                        if(@view == "trash",
+                          do: dgettext("default", "The trash is empty"),
+                          else: dgettext("default", "No internal orders yet")
+                        )
+                      }
+                      class="py-10"
+                    />
                   </div>
                 </.table_default_cell>
               </.table_default_row>

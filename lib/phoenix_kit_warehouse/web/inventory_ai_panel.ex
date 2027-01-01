@@ -1081,7 +1081,11 @@ defmodule PhoenixKitWarehouse.Web.InventoryAIPanel do
             <span class="text-xs text-base-content/60">
               {photo_count(run)}
             </span>
-            <.status_badge status={run.status} label={status_text(run.status)} color={status_class(run.status)} />
+            <.status_badge
+              status={run.status}
+              label={status_text(run.status)}
+              color={status_class(run.status)}
+            />
             <span class="text-xs text-base-content/60">
               {UserNames.label(@ai.users, run.created_by_uuid)} · {Calendar.strftime(
                 run.inserted_at,

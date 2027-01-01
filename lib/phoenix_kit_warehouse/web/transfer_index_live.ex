@@ -144,10 +144,10 @@ defmodule PhoenixKitWarehouse.Web.TransferIndexLive do
     {:noreply, push_url_state(socket, sort_by: sort_by, sort_dir: sort_dir)}
   end
 
+  # The sort selector's direction button sends the direction it offers.
   @impl true
-  # The sort selector's direction button: `sort_dir` is the flipped value.
-  def handle_event("set_sort", %{"sort_dir" => _dir}, socket) do
-    {:noreply, push_url_state(socket, sort_dir: flip_dir(socket.assigns.sort_dir))}
+  def handle_event("set_sort", %{"sort_dir" => dir}, socket) when dir in ["asc", "desc"] do
+    {:noreply, push_url_state(socket, sort_dir: String.to_existing_atom(dir))}
   end
 
   # ---------------------------------------------------------------------------
@@ -333,7 +333,7 @@ defmodule PhoenixKitWarehouse.Web.TransferIndexLive do
         >
           <:toolbar_title>
             <div class="flex flex-wrap items-center gap-2">
-              <.search_toolbar id="tr-search" value={@search} class="w-full sm:w-64" />
+              <.search_toolbar id="tr-search" value={@search} clearable class="w-full sm:w-64" />
 
               <%= for id <- @active_filters,
                         meta = Map.get(TransferColumnConfig.column_metadata_map(), id),
@@ -438,15 +438,18 @@ defmodule PhoenixKitWarehouse.Web.TransferIndexLive do
               <.table_default_row hover={false}>
                 <.table_default_cell
                   colspan={length(@selected_columns) + if(@view == "trash", do: 3, else: 1)}
-                  class="text-center py-10 text-base-content/50"
                 >
-                  <.icon name="hero-arrows-right-left" class="h-10 w-10 mx-auto mb-2 opacity-50" />
-                  <div id={@view == "trash" && "tr-trash-empty"} class="text-sm font-medium">
-                    <%= if @view == "trash" do %>
-                      {dgettext("default", "The trash is empty")}
-                    <% else %>
-                      {dgettext("default", "No transfers yet")}
-                    <% end %>
+                  <div id={@view == "trash" && "tr-trash-empty"}>
+                    <.empty_state
+                      icon="hero-arrows-right-left"
+                      title={
+                        if(@view == "trash",
+                          do: dgettext("default", "The trash is empty"),
+                          else: dgettext("default", "No transfers yet")
+                        )
+                      }
+                      class="py-10"
+                    />
                   </div>
                 </.table_default_cell>
               </.table_default_row>

@@ -223,7 +223,11 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
     ~H"""
     <div>
       <%= if @lines == [] do %>
-        <.empty_state icon="hero-clipboard-document-list" title={dgettext("default", "No lines yet. Add items from the catalogue below.")} class="py-8" />
+        <.empty_state
+          icon="hero-clipboard-document-list"
+          title={dgettext("default", "No lines yet. Add items from the catalogue below.")}
+          class="py-8"
+        />
       <% else %>
         <% grouped = group_lines(@lines) %>
         <p
@@ -613,7 +617,11 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
     ~H"""
     <div>
       <%= if @stock_items == [] do %>
-        <.empty_state icon="hero-cube" title={dgettext("default", "No items in stock.")} class="py-8" />
+        <.empty_state
+          icon="hero-cube"
+          title={dgettext("default", "No items in stock.")}
+          class="py-8"
+        />
       <% else %>
         <div class="flex flex-col gap-2">
           <%= for {catalogue, catalogue_groups} <- @grouped do %>
@@ -915,7 +923,11 @@ defmodule PhoenixKitWarehouse.Web.Components.WarehouseBrowser do
 
       <%!-- Candidate list --%>
       <%= if @candidates == [] do %>
-        <.empty_state icon="hero-document-magnifying-glass" title={dgettext("default", "No documents found.")} class="py-8" />
+        <.empty_state
+          icon="hero-document-magnifying-glass"
+          title={dgettext("default", "No documents found.")}
+          class="py-8"
+        />
       <% else %>
         <div class="overflow-y-auto max-h-96 flex flex-col gap-0.5">
           <%= for candidate <- @candidates do %>

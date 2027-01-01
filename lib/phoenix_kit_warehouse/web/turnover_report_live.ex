@@ -257,11 +257,12 @@ defmodule PhoenixKitWarehouse.Web.TurnoverReportLive do
           <.table_default_body>
             <%= if @rows == [] do %>
               <.table_default_row hover={false}>
-                <.table_default_cell colspan={6} class="text-center py-10 text-base-content/50">
-                  <.icon name="hero-chart-bar" class="h-10 w-10 mx-auto mb-2 opacity-50" />
-                  <div class="text-sm font-medium">
-                    {dgettext("default", "No movement in this period")}
-                  </div>
+                <.table_default_cell colspan={6}>
+                  <.empty_state
+                    icon="hero-chart-bar"
+                    title={dgettext("default", "No movement in this period")}
+                    class="py-10"
+                  />
                 </.table_default_cell>
               </.table_default_row>
             <% end %>
