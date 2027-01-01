@@ -315,12 +315,11 @@ defmodule PhoenixKitWarehouse.Migrations do
   def down_statements(prefix, target) when is_integer(target) and target >= 0 do
     validate_target!(target)
     prefix = ModuleChain.prefix!(prefix)
-    qualified = Helpers.qualify_table(@version_table, prefix)
 
     if target > 0 do
-      ["COMMENT ON TABLE #{qualified} IS '#{@marker_prefix}#{target}'"]
+      [marker_statement(prefix, target)]
     else
-      ["COMMENT ON TABLE #{qualified} IS NULL"]
+      ["COMMENT ON TABLE #{Helpers.qualify_table(@version_table, prefix)} IS NULL"]
     end
   end
 
@@ -669,10 +668,8 @@ defmodule PhoenixKitWarehouse.Migrations do
     sequences ++ tables ++ pkeys ++ checks ++ indexes ++ fks
   end
 
-  defp marker_statement(prefix, target) do
-    qs = Helpers.qualify_table(@stock, prefix)
-    "COMMENT ON TABLE #{qs} IS '#{@marker_prefix}#{target}'"
-  end
+  defp marker_statement(prefix, target),
+    do: ModuleChain.version_comment(@version_table, target, [prefix: prefix] ++ @marker)
 
   # ── V2 statement builder ────────────────────────────────────────────────
 
@@ -824,10 +821,9 @@ defmodule PhoenixKitWarehouse.Migrations do
 
   defp with_defaults(opts, version) do
     opts = Enum.into(opts, %{})
-    prefix = ModuleChain.prefix!(Map.get(opts, :prefix) || @default_prefix)
 
     opts
-    |> Map.put(:prefix, prefix)
+    |> Map.put(:prefix, ModuleChain.prefix!(opts))
     |> Map.put_new(:version, version)
   end
 

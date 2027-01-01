@@ -126,8 +126,11 @@ Their FUTURE shape is now owned by this module's own migration chain,
 canonical dual-reader protocol `phoenix_kit_hello_world` documents —
 `migrated_version/1` (migration context, via `Ecto.Migration`'s `repo()`, no
 rescue) and `migrated_version_runtime/1` (the one `mix phoenix_kit.update`
-calls, via `PhoenixKit.RepoHelper.repo()`, rescues to `0` except an invalid
-prefix, which re-raises); `up/1` re-reads the version through
+calls, via `PhoenixKit.RepoHelper.repo()`). Both read through core's
+`PhoenixKit.Migrations.ModuleChain` (core 3.15.0): `0` only when the anchor table
+is absent or unmarked, and a raise (`ModuleChain.UnreadableError`, or
+`ArgumentError` for an invalid prefix) when the version cannot be read, never a
+guessed `0`. `up/1` re-reads the version through
 `migrated_version/1` before changing anything. The chain anchors its
 version marker on a single table, `phoenix_kit_warehouse_stock` (core's
 first-created, FK-free table), as a `pkw_schema:<N>` `COMMENT ON TABLE` —
@@ -199,7 +202,7 @@ PHOENIX_KIT_PATH=../phoenix_kit mix test
 
 The package has to work on a host whose policy allows inline code by nonce only
 (`script-src 'self' 'nonce-…'`; core's `guides/content-security-policy.md`).
-The core floor, 3.14.1, has `PhoenixKitWeb.CSP` and the `data-pk-*` listeners.
+The core floor, 3.15.0, has `PhoenixKitWeb.CSP` and the `data-pk-*` listeners.
 The package renders no inline `<script>` or `<style>`. Its only JavaScript is the hand-written bundle
 `priv/static/assets/phoenix_kit_warehouse.js`, declared by `js_sources/0`
 (`scope: :admin`).
