@@ -23,6 +23,7 @@ All notable changes to this project will be documented in this file.
 - **The first press on a posting button after a refused value does not post** (#59). It names the items to check; a second press, a second or more later, posts what the page shows. Saving a draft is not affected.
 - **An emptied stocktake count is refused**, with a message to enter 0 (#59). An emptied quantity on another document still means zero.
 - Pages left open during the update do not restore typed quantities the first time they reconnect; reload them.
+- **The list pages use core's components** (#62): the search field with its clear button, the sort selector, the column headers, the status badges and the empty rows.
 
 ## 0.8.1 - 2026-12-28
 
